@@ -186,8 +186,13 @@ export interface AgentExternalToolStatus {
 export interface AgentMcpServerInput {
   id: string;
   label?: string;
+  /** stdio 启动命令；配置了 url 时留空。 */
   command: string;
   args: string[];
+  /** Streamable HTTP 服务地址；与 command 二选一。 */
+  url?: string;
+  /** 运行时注入本机凭据的来源；令牌本身不落设置表。 */
+  tokenRef?: "tibet-service-token";
   timeoutMs?: number;
 }
 

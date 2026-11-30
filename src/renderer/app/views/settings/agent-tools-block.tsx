@@ -23,10 +23,13 @@ function toDraft(server: AgentMcpServerInput): DraftRow {
 
 function fromDraft(row: DraftRow): AgentMcpServerInput {
   const timeout = Number(row.timeoutText.trim());
+  const url = row.url?.trim() ?? "";
   return {
     id: row.id.trim(),
     command: row.command.trim(),
     args: row.argsText.split(/\s+/u).map((arg) => arg.trim()).filter(Boolean),
+    ...(url ? { url } : {}),
+    ...(row.tokenRef ? { tokenRef: row.tokenRef } : {}),
     ...(row.label?.trim() ? { label: row.label.trim() } : {}),
     ...(Number.isFinite(timeout) && timeout > 0 ? { timeoutMs: Math.round(timeout) } : {}),
   };
@@ -175,6 +178,16 @@ export function AgentToolsBlock() {
                 <input className={styles.input} value={row.timeoutText} placeholder="超时 ms"
                   aria-label={`第 ${index + 1} 个服务超时`}
                   onChange={(event) => update(index, { timeoutText: event.target.value })} />
+              </div>
+              <div className={styles.rowRemote}>
+                <input className={styles.input} value={row.url ?? ""} placeholder="服务地址，例如 https://www.atdtour.com/api/ai/mcp"
+                  aria-label={`第 ${index + 1} 个服务地址`}
+                  onChange={(event) => update(index, { url: event.target.value })} />
+                <label className={styles.checkbox}>
+                  <input type="checkbox" checked={row.tokenRef === "tibet-service-token"}
+                    onChange={(event) => update(index, { tokenRef: event.target.checked ? "tibet-service-token" : undefined })} />
+                  三人同游服务令牌
+                </label>
               </div>
               {status ? (
                 <p className={styles.statusLine} data-tone={status.state === "ready" ? "success" : status.state === "closed" ? "muted" : "danger"}>

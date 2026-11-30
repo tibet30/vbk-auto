@@ -7,14 +7,22 @@
 
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 
 export interface McpServerConfig {
   /** 用户可见标识，参与账号键与目标键，必须唯一且稳定。 */
   id: string;
   label?: string;
+  /** stdio 启动命令；配置了 url 时为空串。 */
   command: string;
   args?: string[];
   env?: Record<string, string>;
+  /** Streamable HTTP 服务地址；与 command 二选一。 */
+  url?: string;
+  /** 运行时注入的请求头（含服务令牌），来自本机凭据而不落设置表。 */
+  headers?: Record<string, string>;
+  /** 凭据来源；令牌在运行时拼进 headers，配置文件只存这个标记。 */
+  tokenRef?: "tibet-service-token";
   /** 单次连接 / 调用的超时，默认见下方常量。 */
   timeoutMs?: number;
 }
@@ -62,7 +70,7 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: str
 
 export class McpServerConnection {
   private client: Client | null = null;
-  private transport: StdioClientTransport | null = null;
+  private transport: StdioClientTransport | StreamableHTTPClientTransport | null = null;
   private currentState: McpConnectionState = "idle";
   private lastError: string | undefined;
   private tools: McpToolDescriptor[] = [];
@@ -94,13 +102,7 @@ export class McpServerConnection {
     this.currentState = "connecting";
     this.lastError = undefined;
     try {
-      const transport = new StdioClientTransport({
-        command: this.config.command,
-        args: this.config.args ?? [],
-        // 本地 stdio server 与主进程同用户运行，沿用当前环境变量并叠加配置项。
-        env: { ...(process.env as Record<string, string>), ...(this.config.env ?? {}) },
-        stderr: "pipe",
-      });
+      const transport = this.createTransport();
       const client = new Client({ name: "sanrentongyou-agent", version: "1.0.0" }, { capabilities: {} });
       await withTimeout(client.connect(transport), this.config.timeoutMs ?? CONNECT_TIMEOUT_MS, `连接 ${this.label} `);
       this.client = client;
@@ -112,6 +114,21 @@ export class McpServerConnection {
       await this.close().catch(() => undefined);
       throw error;
     }
+  }
+
+  private createTransport(): StdioClientTransport | StreamableHTTPClientTransport {
+    if (this.config.url) {
+      return new StreamableHTTPClientTransport(new URL(this.config.url), {
+        requestInit: { headers: this.config.headers ?? {} },
+      });
+    }
+    return new StdioClientTransport({
+      command: this.config.command,
+      args: this.config.args ?? [],
+      // 本地 stdio server 与主进程同用户运行，沿用当前环境变量并叠加配置项。
+      env: { ...(process.env as Record<string, string>), ...(this.config.env ?? {}) },
+      stderr: "pipe",
+    });
   }
 
   async listTools(): Promise<McpToolDescriptor[]> {

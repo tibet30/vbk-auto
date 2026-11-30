@@ -47,7 +47,11 @@ export class AgentWorkspaceService {
     options: { temporaryWorkspaceRoot?: string } = {},
   ) {
     this.directories = new ThreadWorkspaceDirectory(resolveTemporaryWorkspaceRoot(options.temporaryWorkspaceRoot));
-    this.externalToolRuntime = new ExternalToolRuntime(context.db);
+    this.externalToolRuntime = new ExternalToolRuntime(
+      context.db,
+      undefined,
+      () => context.tibetServiceTokens?.get() ?? null,
+    );
     this.externalTools = new ExternalToolSettings(this.externalToolRuntime, () => {
       this.runtime = this.buildRuntime();
     });

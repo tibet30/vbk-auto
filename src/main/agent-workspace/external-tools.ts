@@ -29,6 +29,7 @@ export class ExternalToolRuntime {
   constructor(
     private readonly db: VbkDatabase,
     private readonly createSource: typeof createMcpSkillSource = createMcpSkillSource,
+    private readonly resolveTibetToken: () => string | null = () => null,
   ) {}
 
   /** 诊断用：配置里被跳过的条目原因。 */
@@ -44,19 +45,29 @@ export class ExternalToolRuntime {
     return this.status;
   }
 
-  /** 面向设置页的快照：配置（不含 env）+ 连接状态 + 被跳过的条目。 */
+  /** 面向设置页的快照：配置（不含 env / 凭据）+ 连接状态 + 被跳过的条目。 */
   snapshot(): AgentExternalToolsSnapshot {
     return {
       servers: this.config.map((server) => ({
         id: server.id,
         command: server.command,
         args: [...(server.args ?? [])],
+        ...(server.url ? { url: server.url } : {}),
+        ...(server.tokenRef ? { tokenRef: server.tokenRef } : {}),
         ...(server.label ? { label: server.label } : {}),
         ...(server.timeoutMs ? { timeoutMs: server.timeoutMs } : {}),
       })),
       status: this.status,
       skipped: [...this.skipped],
     };
+  }
+
+  /** 凭据只在运行时拼进请求头，绝不写回设置表或快照。 */
+  private withCredentials(server: McpServerConfig): McpServerConfig {
+    if (server.tokenRef !== "tibet-service-token") return server;
+    const token = this.resolveTibetToken();
+    if (!token) return server;
+    return { ...server, headers: { ...(server.headers ?? {}), Authorization: `Bearer ${token}` } };
   }
 
   /**
@@ -103,11 +114,11 @@ export class ExternalToolRuntime {
       return { skills: this.skills, status: this.status };
     }
 
-    this.config = [...parsed.servers];
-    const key = JSON.stringify(parsed.servers);
+    this.config = parsed.servers.map((server) => this.withCredentials(server));
+    const key = JSON.stringify(this.config);
     if (!this.source || key !== this.sourceKey) {
       await this.source?.closeAll();
-      this.source = this.createSource({ servers: parsed.servers });
+      this.source = this.createSource({ servers: this.config });
       this.sourceKey = key;
     }
     // force 用于显式重连（server 升级后比对 Schema 变化），常规刷新走 TTL 缓存。

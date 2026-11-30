@@ -47,6 +47,16 @@
 }
 .rowHead { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 6px; }
 .rowBody { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.6fr) 92px; gap: 6px; }
+.rowRemote { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  white-space: nowrap;
+}
+.checkbox input { margin: 0; accent-color: var(--foreground); }
 
 .input {
   min-width: 0;

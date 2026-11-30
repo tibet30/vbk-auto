@@ -12,7 +12,9 @@ const browserSource = readFileSync(new URL("../../src/main/infrastructure/vbk-br
 const productStorageSource = readFileSync(new URL("../../src/main/application/product-storage.ts", import.meta.url), "utf8");
 const diagnosticSource = readFileSync(new URL("../../src/main/infrastructure/product-diagnostic-reporter.ts", import.meta.url), "utf8");
 const agentSetupSource = readFileSync(new URL("../../src/main/agent/integration-setup.ts", import.meta.url), "utf8");
-const localRecoveryStart = mainSource.indexOf("if (!safeDevelopmentStartup) {\n    db.recoverUnansweredMessages()");
+const startupRecoverySource = readFileSync(new URL("../../src/main/startup-recovery.ts", import.meta.url), "utf8");
+// 启动期恢复已抽到 startup-recovery.ts；main.ts 只保留 safeDevelopmentStartup 门禁内的调用。
+const localRecoveryStart = mainSource.indexOf("if (!safeDevelopmentStartup) {\n    recoverInterruptedStartupState(db);");
 const localRecovery = mainSource.slice(localRecoveryStart, mainSource.indexOf("\n\n  const context:", localRecoveryStart));
 const deferredRecoveryStart = mainSource.indexOf("if (!safeDevelopmentStartup) {\n    updateService.scheduleStartupCheck()");
 const deferredRecovery = mainSource.slice(deferredRecoveryStart, mainSource.indexOf("\n  app.on(\"activate\"", deferredRecoveryStart));
@@ -35,8 +37,9 @@ test("安全启动隔离启动期同步、VBK 页面初始化和工作流恢复"
   assert.match(mainSource, /externalAgentActionsEnabled: !safeDevelopmentStartup/);
   assert.match(agentSetupSource, /externalAgentActionsEnabled: context\.externalAgentActionsEnabled/);
   assert.match(agentSetupSource, /safeStartupLocalPreparationReady: \(localProductId\) => readiness\(localProductId\)\.ready/);
-  assert.match(localRecovery, /recoverOrphanAutomationRuns/);
-  assert.match(localRecovery, /recoverOrphanWorkflowTasks/);
+  assert.match(localRecovery, /recoverInterruptedStartupState\(db\)/);
+  assert.match(startupRecoverySource, /recoverOrphanAutomationRuns/);
+  assert.match(startupRecoverySource, /recoverOrphanWorkflowTasks/);
   assert.match(deferredRecovery, /recoverQueuedAgentWorkflowTasks/);
   assert.match(windowSource, /initialiseVbkBrowser\?: boolean/);
   assert.match(windowSource, /args\.initialiseVbkBrowser !== false/);

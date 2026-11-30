@@ -6,6 +6,10 @@ import OpenAI, {
 } from "openai";
 import type { AiUsageEvent, AiUsageSource } from "../../shared/contracts.js";
 import { isModelInputModerationMessage } from "../../shared/ai-input-moderation.js";
+import {
+  DESKTOP_ACCESS_DENIED_MESSAGE,
+  isDesktopAccessDenied,
+} from "../../shared/desktop-access-denial.js";
 import { toAiUsageEvent } from "../ai/completion-usage.js";
 import { MiniMaxServiceError, responseTool } from "./minimax-constants.js";
 
@@ -72,6 +76,10 @@ export function emitMiniMaxUsage(
 export function miniMaxProviderError(config: MiniMaxConfig, error: unknown): MiniMaxServiceError {
   if (error instanceof MiniMaxServiceError) return error;
   const label = providerLabel(config);
+  // 网关的 VBK 授权拒绝：与密钥、网络都无关，重试必然再被拒。
+  if (isDesktopAccessDenied(error)) {
+    return new MiniMaxServiceError("provider_desktop_access_denied", DESKTOP_ACCESS_DENIED_MESSAGE);
+  }
   if (error instanceof AuthenticationError) {
     return new MiniMaxServiceError("provider_authentication", `${label} API Key 无效。`);
   }

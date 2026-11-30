@@ -74,6 +74,11 @@ export function registerRemoteProductIpc(context: MainIpcContext): void {
     const accountName = login.accountName?.trim() || login.loginAccount?.trim() || null;
     const vbkAccount = login.loginAccount?.trim() || accountName;
     if (!accountName) throw new Error("无法创建产品：未能识别当前 VBK 账号，请重新登录后再试。");
+    // 这里自己读了一次 browser.status（没走 browser:status），必须先把账号交给门禁，
+    // 否则门禁会用上一次的账号或「未登录」结论误判。
+    context.desktopAccess.observe(vbkAccount);
+    // 白名单门禁排在前：未授权的账号不必再走账号固定信息校验。
+    await context.desktopAccess.assertAllowed("创建产品");
     // 账号设置的固定信息按真实 vbk_* 登录账号分区保存；accountName 可能只是页面展示名。
     // 创建前置校验必须使用同一个 canonical key，否则设置页显示已配置、创建却会读到空分区。
     assertCreatePreconditions(db, vbkAccount);

@@ -12,6 +12,7 @@ import { registerMemoryIpc } from "./ipc/memory-ipc.js";
 import { registerUpdateIpc } from "./ipc/update-ipc.js";
 import { registerAgentWorkspaceIpc } from "./ipc/agent-workspace-ipc.js";
 import { registerTibetIpc } from "./ipc/tibet-ipc.js";
+import { registerDesktopAccessIpc } from "./ipc/desktop-access-ipc.js";
 
 // 规划入口仅由 v2 注册。旧 registerPlanningIpc（src/main/ipc/planning-ipc.ts）
 // 是 deprecated 历史文件，仅留作单测直接驱动 plan-orchestrator.runPlan。
@@ -28,6 +29,7 @@ export function registerMainIpc(
   getAppAuthStore?: () => import("./infrastructure/app-auth-store.js").AppAuthStore | null,
 ): void {
   registerAppAuthIpc(appAuth, onAuthenticated);
+  registerDesktopAccessIpc(context);
   registerAiQuotaIpc(getAppAuthStore ?? (() => null));
   registerRemoteProductIpc(context);
   registerProductAiIpc(context);

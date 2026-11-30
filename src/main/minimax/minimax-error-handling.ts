@@ -8,6 +8,10 @@
  */
 
 import { isModelInputModerationMessage } from "../../shared/ai-input-moderation.js";
+import {
+  DESKTOP_ACCESS_DENIED_MESSAGE,
+  isDesktopAccessDenied,
+} from "../../shared/desktop-access-denial.js";
 
 export const normalizeWhitespace = (value: string) => value.replace(/[\s\u00a0\t\r\n]+/g, " ").trim();
 
@@ -91,9 +95,14 @@ export function isStructuredFormatFailure(reason: string) {
  * provider_not_configured / provider_error 等），供 orchestrator 决定重试或回退到 needs_user。
  */
 export function classifyMiniMaxError(error: unknown): string {
+  // 先看原始 error：网关拒绝的原文在 responseBody 里，而 extractMiniMaxFailureReason
+  // 可能先命中通用 message（"403 status code (no body)"），拿不到真实原因。
+  if (isDesktopAccessDenied(error)) return "provider_desktop_access_denied";
   const reason = extractMiniMaxFailureReason(error);
   // 输入侧内容审核拒绝：与网络/鉴权/输出格式都无关，原样重试必定再失败。
   if (isModelInputModerationMessage(reason)) return "input_moderated";
+  // 网关授权拒绝同理：换账号或开通授权才有效，重试无用。
+  if (isDesktopAccessDenied(reason)) return "provider_desktop_access_denied";
   if (reason && isStructuredFormatFailure(reason)) return "invalid_model_output";
   if (reason) {
     if (isStructuredFormatFailure(reason)
@@ -139,6 +148,11 @@ export function normalizeFailureMessage(errorCode: string, reason: string, provi
   };
   const normalizedForStructured = stripTrailingRetryInstruction(stripConnectionHint(normalizedReason));
   const isStructuredFailure = isStructuredFormatFailure(normalizedForStructured);
+
+  if (errorCode === "provider_desktop_access_denied" || isDesktopAccessDenied(normalizedReason)) {
+    // 授权问题给一句「去开通」，绝不能拼上「请检查连接或配置后重试」。
+    return DESKTOP_ACCESS_DENIED_MESSAGE;
+  }
 
   if (errorCode === "invalid_model_output") {
     if (

@@ -12,6 +12,8 @@ export class PlannerError extends Error {
       | "provider_authentication"
       /** 模型侧输入审核拒绝（MiniMax 422 / status_code 1026 input new_sensitive）。 */
       | "provider_input_moderated"
+      /** 服务端授权拒绝：当前 VBK 账号不在桌面端白名单，重试无用。 */
+      | "provider_desktop_access_denied"
       | "invalid_model_output"
       | "empty_model_output"
       | "missing_module"

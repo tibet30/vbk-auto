@@ -12,11 +12,15 @@ import { createTibetVbkBindingService } from "./tibet-vbk-bindings.js";
 import { createVbkBindingSync, isVbkAccountKey, type VbkBindingSync } from "./vbk-binding-sync.js";
 import type { LocalVbkCookieStore } from "./vbk-cookie-store.js";
 import type { VbkBrowser } from "./vbk-browser.js";
+import { createDesktopAccessGate, type DesktopAccessGate } from "./desktop-access.js";
+import type { DesktopAccessSnapshot } from "../../shared/contracts-desktop-access.js";
 
 export type VbkBindingAuthSource = "status" | "login" | "switchAccount";
 
 export type VbkBindingBootstrap = {
   bindingSync: VbkBindingSync;
+  /** VBK 白名单门禁；与账号生命周期同源，切换/恢复后都会重查。 */
+  desktopAccess: DesktopAccessGate;
   getExtensionUserId: () => number | null;
   onAuthenticated: (user: AppAuthUser, source: VbkBindingAuthSource) => Promise<void>;
   afterBrowserReady: () => Promise<void>;
@@ -85,9 +89,14 @@ export function createVbkBindingBootstrap(deps: {
   db: VbkDatabase;
   getCookieStore: () => LocalVbkCookieStore | null;
   getBrowser: () => VbkBrowser | null | undefined;
+  onDesktopAccessChange?: (snapshot: DesktopAccessSnapshot) => void;
 }): VbkBindingBootstrap {
   const { appAuthStore, db, getCookieStore, getBrowser } = deps;
   const remote = createTibetVbkBindingService(appAuthStore);
+  const desktopAccess = createDesktopAccessGate({
+    store: appAuthStore,
+    onChange: deps.onDesktopAccessChange,
+  });
   const bindingSync = createVbkBindingSync({
     remote,
     db: {
@@ -106,11 +115,13 @@ export function createVbkBindingBootstrap(deps: {
     const browser = getBrowser();
     const cookieStore = getCookieStore();
     if (!browser || !cookieStore) return;
-    await bindingSync.restoreActiveVbk(
+    const result = await bindingSync.restoreActiveVbk(
       snapshot,
       (key) => Boolean(cookieStore.loadSession(key)),
       (key) => browser.switchAccount(key),
     );
+    // 自动切回上次账号也算账号变化，必须让门禁重查，不能沿用旧结论。
+    if (result === "switched") desktopAccess.observe(snapshot.activeVbkAccountKey);
   };
 
   const restoreFromCachedSnapshot = async (userId: number) => {
@@ -142,10 +153,13 @@ export function createVbkBindingBootstrap(deps: {
 
   return {
     bindingSync,
+    desktopAccess,
     getExtensionUserId,
     async onAuthenticated(user, source) {
       if (source === "login" || source === "switchAccount") {
         lastTouchedAccountKey = null;
+        // 换应用账号时 VBK 登录态可能还是上一个人的，先作废旧判定。
+        desktopAccess.observe(null);
       }
       await syncAndRestore(user, {
         forceSync: source === "login" || source === "switchAccount",

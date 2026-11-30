@@ -19,10 +19,15 @@ export function createWithKnownVbkAccount(deps: {
   db: VbkDatabase;
   getBrowser: () => VbkBrowser | null | undefined;
   noteVbkAccountActive: NoteVbkAccountActive;
+  /** 把当前 VBK 登录账号交给使用授权门禁；未登录传 null。 */
+  onAccountResolved?: (accountKey: string | null) => void;
 }): (status: VbkLoginStatus) => VbkLoginStatus {
-  const { db, getBrowser, noteVbkAccountActive } = deps;
+  const { db, getBrowser, noteVbkAccountActive, onAccountResolved } = deps;
   return (status) => {
-    if (!status.loggedIn) return status;
+    if (!status.loggedIn) {
+      onAccountResolved?.(null);
+      return status;
+    }
     // Prefer last local name when page scrape misses; never invent a fixed fallback.
     const accountName = status.accountName || db.getSetting("vbkAccountName")?.value || "";
     if (accountName) {
@@ -42,6 +47,8 @@ export function createWithKnownVbkAccount(deps: {
         .then((saved) => {
           if (!saved) return;
         db.setSetting("vbkActiveAccountKey", saved.accountKey);
+        // cookie 里还原出来的 accountKey 比页面抓取更可信，用它覆盖一次。
+        onAccountResolved?.(saved.accountKey);
         noteVbkAccountActive(saved.accountKey, {
             accountName: saved.accountName || accountName,
             // providerId 的缓存主键必须跟 VBK 登录账号一致；展示名只用于显示。
@@ -56,6 +63,9 @@ export function createWithKnownVbkAccount(deps: {
         });
     }
     const accounts = Array.from(new Set([...(status.accounts || []), accountName].filter(Boolean)));
+    // 页面抓到的 loginAccount 是真凭据；缺失时传空串，让门禁判成「账号未识别」
+    // 而不是「未登录」——两者给运营的处置建议完全不同。
+    onAccountResolved?.(status.loginAccount?.trim() ?? "");
     return { ...status, accountName, accounts };
   };
 }

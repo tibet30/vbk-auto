@@ -142,6 +142,11 @@ export function createMainEventBroadcasters(deps: MainEventDeps) {
     // Reserved for future account-fixed-info renderer notifications.
   }
 
+  /** VBK 账号授权判定广播；renderer 只负责呈现，不参与判定。 */
+  function emitDesktopAccess(snapshot: unknown): void {
+    safeRendererSend(deps.getWindow() ?? undefined, "desktop-access:changed", snapshot);
+  }
+
   return {
     broadcastProduct,
     emitProduct,
@@ -149,6 +154,7 @@ export function createMainEventBroadcasters(deps: MainEventDeps) {
     emitWorkflowTask,
     emitAgentSnapshot,
     emitProductIfKnown,
+    emitDesktopAccess,
     installProductEmitter,
   };
 }

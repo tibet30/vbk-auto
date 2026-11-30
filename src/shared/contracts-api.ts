@@ -103,6 +103,12 @@ export interface VbkApi {
     startLogin(): Promise<void>;
     logout(): Promise<void>;
   };
+  desktopAccess: {
+    /** 当前 VBK 账号的使用授权（命中 5 分钟缓存则不联网）。 */
+    status(): Promise<import("./contracts-desktop-access.js").DesktopAccessSnapshot>;
+    /** 强制重新校验；离线会返回 unverified_offline 并保持阻断。 */
+    recheck(): Promise<import("./contracts-desktop-access.js").DesktopAccessSnapshot>;
+  };
   products: {
     /** Optional local telemetry capability; older preload builds use list snapshots. */
     executionTimes?(ids: string[]): Promise<Record<string, import("./product-execution-time.js").ProductExecutionTime>>;
@@ -297,6 +303,8 @@ export interface VbkApi {
     /** VBK 页面加载完成、SPA 渲染就绪后推送；renderer 收到后触发 checkVbkLogin。 */
     onPageReady(listener: () => void): () => void;
     onUpdateChanged(listener: (state: AppUpdateState) => void): () => void;
+    /** VBK 账号授权判定变化（切换账号、重新校验、离线阻断）。 */
+    onDesktopAccessChanged(listener: (snapshot: import('./contracts-desktop-access.js').DesktopAccessSnapshot) => void): () => void;
   };
   operationLog: {
     load(query?: OperationLogQuery): Promise<OperationLogPage>;

@@ -66,6 +66,7 @@ import { installLogSink } from "../shared/log-timestamp.js";
 import { createMainEventBroadcasters } from "./main-events.js";
 import { isSafeDevelopmentStartup } from "./development-startup.js";
 import { acquireSingleInstanceLock, applyStartupUserDataDir } from "./startup-data-dir.js";
+import { recoverInterruptedStartupState } from "./startup-recovery.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const safeDevelopmentStartup = isSafeDevelopmentStartup(isDev);
@@ -219,12 +220,14 @@ app.whenReady().then(async () => {
     db,
     getCookieStore: () => cookieStore,
     getBrowser: () => browser,
+    onDesktopAccessChange: events.emitDesktopAccess,
   });
   db.setExtensionUserIdResolver(vbkBindings.getExtensionUserId);
   const withKnownVbkAccount = createWithKnownVbkAccount({
     db,
     getBrowser: () => browser,
     noteVbkAccountActive: safeDevelopmentStartup ? () => {} : vbkBindings.noteVbkAccountActive,
+    onAccountResolved: (accountKey) => vbkBindings.desktopAccess.observe(accountKey),
   });
   productWorkflows = new ProductWorkflowCoordinator();
   updateService = new AppUpdateService({
@@ -238,17 +241,7 @@ app.whenReady().then(async () => {
   // 安装只读事件转发器，持久化观察在写入提交处执行
   installProductEmitter();
   if (!safeDevelopmentStartup) {
-    db.recoverUnansweredMessages();
-    const orphanProducts = db.recoverOrphanAutomationRuns();
-    if (orphanProducts.length) logWarn("[startup] recovered orphan automation runs", { count: orphanProducts.length });
-    const orphanPlanning = db.recoverOrphanPlanningStates();
-    if (orphanPlanning.length) logWarn("[startup] recovered orphan planning runs", { count: orphanPlanning.length });
-    const orphanLogs = db.recoverOrphanOperationLog();
-    if (orphanLogs) logWarn("[startup] recovered interrupted log entries", { count: orphanLogs });
-    const completedWorkflowTasks = db.completeSavedProductWorkflowTasks();
-    if (completedWorkflowTasks.length) logWarn("[startup] reconciled completed product tasks", { count: completedWorkflowTasks.length });
-    const orphanWorkflowTasks = db.recoverOrphanWorkflowTasks();
-    if (orphanWorkflowTasks.length) logWarn("[startup] recovered interrupted product tasks", { count: orphanWorkflowTasks.length });
+    recoverInterruptedStartupState(db);
   }
 
   const context: MainIpcContext = {
@@ -275,6 +268,7 @@ app.whenReady().then(async () => {
     broadcastProduct,
     emitPlanningState,
     withKnownVbkAccount,
+    desktopAccess: vbkBindings.desktopAccess,
     completedPoiBackfillPlanner,
     // safeRemoveLegacyCiphertext 实际接收 (db, key) 双参；context 接口签名第一参是 VbkDatabase
     // 但调用方只传 key。包一层把 db 固定为本模块持有的 db 实例即可。

@@ -76,6 +76,10 @@ const api: VbkApi = {
     startLogin: () => ipcRenderer.invoke("appAuth:startLogin"),
     logout: () => ipcRenderer.invoke("appAuth:logout"),
   },
+  desktopAccess: {
+    status: () => ipcRenderer.invoke("desktopAccess:status"),
+    recheck: () => ipcRenderer.invoke("desktopAccess:recheck"),
+  },
   products: { list: () => ipcRenderer.invoke("products:list"), executionTimes: (ids) => ipcRenderer.invoke("products:executionTimes", ids), create: (input) => ipcRenderer.invoke("products:create", input), get: (id) => ipcRenderer.invoke("products:get", id), delete: (id) => ipcRenderer.invoke("products:delete", id), readiness: (id) => ipcRenderer.invoke("products:readiness", id), updateReviewField: (id, input) => ipcRenderer.invoke("products:updateReviewField", id, input), updateProductJson: (id, json) => ipcRenderer.invoke("products:updateProductJson", id, json) },
   workflowTasks: {
     list: () => ipcRenderer.invoke("workflowTasks:list"),
@@ -173,6 +177,7 @@ const api: VbkApi = {
     onPlanningStateUpdated(listener) { const handler = (_event: Electron.IpcRendererEvent, localProductId: unknown, state: unknown) => listener(localProductId as string, state as never); ipcRenderer.on("planning:updated", handler); return () => ipcRenderer.removeListener("planning:updated", handler); },
     onPageReady(listener) { const handler = () => listener(); ipcRenderer.on("vbk:page-ready", handler); return () => ipcRenderer.removeListener("vbk:page-ready", handler); },
     onUpdateChanged(listener) { const handler = (_event: Electron.IpcRendererEvent, state: unknown) => listener(state as never); ipcRenderer.on("updates:changed", handler); return () => ipcRenderer.removeListener("updates:changed", handler); },
+    onDesktopAccessChanged(listener) { const handler = (_event: Electron.IpcRendererEvent, snapshot: unknown) => listener(snapshot as never); ipcRenderer.on("desktop-access:changed", handler); return () => ipcRenderer.removeListener("desktop-access:changed", handler); },
   },
   operationLog: {
     load: (query) => ipcRenderer.invoke("operationLog:load", query),

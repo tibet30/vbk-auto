@@ -11,6 +11,7 @@ import { AppRail } from "./shell/Rail";
 import { AppTopbar } from "./shell/Topbar";
 import { AppStageNav } from "./stage-nav/StageNav";
 import { MaybeNotice } from "./notice/Notice";
+import { AccessBanner } from "../access/AccessBanner";
 import type { OperationLogEntry, OperationLogQuery, ProductDetail } from "../../../shared/contracts.js";
 import { api, operationStageToSection } from "../helpers";
 import styles from "./AppView.module.less";
@@ -40,6 +41,7 @@ export function AppView(model: AppModel) {
       <AppRail model={model} />
       <main className={styles.main}>
         <AppTopbar model={model} />
+        <AccessBanner />
         {view === "workspace" && product && <AppStageNav model={model} />}
         <MaybeNotice model={model} />
         <ActiveRoute model={model} />

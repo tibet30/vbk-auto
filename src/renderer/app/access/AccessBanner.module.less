@@ -1,0 +1,35 @@
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+  padding: 9px var(--pad);
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--destructive) 6%, #ffffff);
+  color: var(--destructive-foreground);
+  font-size: var(--fs-sm);
+}
+
+.banner[data-tone='warning'] {
+  background: color-mix(in srgb, var(--warning) 8%, #ffffff);
+  color: var(--warning-foreground);
+}
+
+.icon { flex: 0 0 auto; }
+
+.text {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  line-height: var(--line);
+}
+
+.title { flex: 0 0 auto; font-weight: 500; }
+
+.detail {
+  min-width: 0;
+  color: inherit;
+  opacity: 0.85;
+}
+
+.banner button { margin-left: auto; }

@@ -17,6 +17,10 @@ import OpenAI, {
 } from "openai";
 import { PlannerError } from "../../../shared/contracts-planning.js";
 import { isModelInputModerationMessage } from "../../../shared/ai-input-moderation.js";
+import {
+  DESKTOP_ACCESS_DENIED_MESSAGE,
+  isDesktopAccessDenied,
+} from "../../../shared/desktop-access-denial.js";
 
 /**
  * 一次 chat.completions.create 请求体的内部表达。
@@ -57,6 +61,15 @@ export function normaliseTransportError(error: unknown): PlannerError {
     return new PlannerError(
       "provider_input_moderated",
       "AI 内容审核拒绝了本次请求的输入文本（含平台敏感词清单），已自动尝试规避措辞仍未通过；请更改文案、去掉敏感表述后再继续。",
+      describeCause(error, causeMessage),
+    );
+  }
+  // 网关授权拒绝（403 + code 4030）必须排在 403→鉴权失败之前，否则会被报成
+  // 「API Key 无效」，运营会去查密钥而不是查 VBK 账号。
+  if (isDesktopAccessDenied(causeMessage) || isDesktopAccessDenied(error)) {
+    return new PlannerError(
+      "provider_desktop_access_denied",
+      DESKTOP_ACCESS_DENIED_MESSAGE,
       describeCause(error, causeMessage),
     );
   }

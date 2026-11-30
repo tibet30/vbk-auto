@@ -46,12 +46,14 @@ export function registerPlanningV2Ipc(context: MainIpcContext): void {
   };
 
   const sendPlanningIntent = async (localProductId: string, content: string): Promise<PlanningRunResult> => {
+    await context.desktopAccess.assertAllowed("发起行程规划");
     const snapshot = await requireAgent().send(localProductId, content);
     context.emitAgentSnapshot?.(snapshot);
     return toCompatibleResult(localProductId, snapshot);
   };
 
   const runPlanningIntent = async (localProductId: string, mode: "start" | "resume"): Promise<PlanningRunResult> => {
+    await context.desktopAccess.assertAllowed(mode === "resume" ? "继续行程规划" : "发起行程规划");
     const agent = requireAgent();
     const current = mode === "resume" ? await agent.get(localProductId) : undefined;
     if (mode === "resume" && current?.run && !["completed", "abandoned"].includes(current.run.status)) {

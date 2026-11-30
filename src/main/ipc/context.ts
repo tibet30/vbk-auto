@@ -8,6 +8,7 @@ import type { ProductWorkflowCoordinator } from "../application/product-workflow
 import type { ProductMutationService } from "../application/product-mutation-service.js";
 import type { TibetProductService } from "../infrastructure/tibet-products.js";
 import type { VbkBindingSync } from "../infrastructure/vbk-binding-sync.js";
+import type { DesktopAccessGate } from "../infrastructure/desktop-access.js";
 import type { AgentCore } from "../agent/core.js";
 import type { MemoryService } from "../memory/memory-service.js";
 import type { AgentSnapshot } from "../../shared/contracts.js";
@@ -58,6 +59,8 @@ export interface MainIpcContext {
   broadcastProduct: (product: ProductDetail) => void;
   emitPlanningState: (state: PlanningGenerationState) => void;
   withKnownVbkAccount: (status: VbkLoginStatus) => VbkLoginStatus;
+  /** VBK 白名单门禁：写与 AI 入口必须先过 assertAllowed。 */
+  desktopAccess: DesktopAccessGate;
   completedPoiBackfillPlanner: (
     localProductId: string,
   ) => Promise<{ planner: Planner; providerLabel?: string }>;

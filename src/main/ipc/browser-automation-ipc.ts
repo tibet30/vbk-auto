@@ -34,9 +34,14 @@ export function registerBrowserAutomationIpc(context: MainIpcContext): void {
     context.productWorkflows.assertVbkPageIdle("登录");
     return context.productWorkflows.runVbkPageExclusive(() => context.browser.login());
   });
-  ipcMain.handle("browser:logout", () => {
+  ipcMain.handle("browser:logout", async () => {
     context.productWorkflows.assertVbkPageIdle("退出登录");
-    return context.productWorkflows.runVbkPageExclusive(() => context.browser.logout());
+    try {
+      return await context.productWorkflows.runVbkPageExclusive(() => context.browser.logout());
+    } finally {
+      // 退出后没有可判定的 VBK 账号，授权结论必须立刻失效。
+      context.desktopAccess.observe(null);
+    }
   });
   ipcMain.handle("browser:status", async (_event, refresh?: boolean) => withKnownVbkAccount(
     await context.productWorkflows.runVbkPageExclusive(() => context.browser.status(Boolean(refresh))),
@@ -101,9 +106,14 @@ export function registerBrowserAutomationIpc(context: MainIpcContext): void {
   ipcMain.handle("browser:setVisible", (_event, visible: boolean) => context.browser.setVisible(visible));
   ipcMain.handle("browser:setOverlayOpen", (_event, open: boolean) => context.browser.setOverlayOpen(Boolean(open)));
   ipcMain.handle("browser:listLoginAccounts", () => context.browser.listKnownLoginAccounts());
-  ipcMain.handle("browser:addLogin", () => {
+  ipcMain.handle("browser:addLogin", async () => {
     context.productWorkflows.assertVbkPageIdle("新增登录");
-    return context.productWorkflows.runVbkPageExclusive(() => context.browser.addLogin());
+    try {
+      return await context.productWorkflows.runVbkPageExclusive(() => context.browser.addLogin());
+    } finally {
+      // 新增登录会清空 session 并跳到登录页：旧账号的放行结论立即作废。
+      context.desktopAccess.observe(null);
+    }
   });
   ipcMain.handle("browser:switchAccount", async (_event, accountKey: string) => {
     context.productWorkflows.assertVbkPageIdle("切换账号");
@@ -113,6 +123,8 @@ export function registerBrowserAutomationIpc(context: MainIpcContext): void {
     const current = snapshot.current;
     const resolvedKey = current?.accountKey ?? key;
     const accountName = current?.accountName ?? key;
+    // 先换判定再写绑定：切到未授权账号时，后续写操作必须立刻被挡住。
+    context.desktopAccess.observe(resolvedKey);
     context.noteVbkAccountActive(resolvedKey, {
       accountName,
       providerId: db.providerIdFor(resolvedKey) ?? db.providerIdFor(accountName),

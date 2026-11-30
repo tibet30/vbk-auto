@@ -42,16 +42,21 @@ export function registerProductAiIpc(context: MainIpcContext): void {
   const { db, emitProduct, readiness, getSettings, aiService, productMutations, remoteProducts, broadcastProduct } = context;
 
   ipcMain.handle("document:extract", (_event, name: string, bytes: Uint8Array) => extractProductDocument(name, bytes));
-  ipcMain.handle("document:discuss", (_event, input) => discussProductDocument(context, input));
+  ipcMain.handle("document:discuss", async (_event, input) => {
+    await context.desktopAccess.assertAllowed("使用 AI 文档对话");
+    return discussProductDocument(context, input);
+  });
 
-  ipcMain.handle("ai:optimizeProductIdea", (event, input) => {
+  ipcMain.handle("ai:optimizeProductIdea", async (event, input) => {
     // 会用本机 API Key 把用户输入发给第三方 AI，只允许受信任的应用窗口调用。
     assertTrustedSender(event, "ai:optimizeProductIdea");
+    await context.desktopAccess.assertAllowed("使用 AI 优化产品想法");
     return optimizeProductIdea(context, input);
   });
 
   ipcMain.handle("products:readiness", (_event, id: string) => readiness(id));
   ipcMain.handle("products:updateProductJson", async (_event, id: string, json: string) => {
+    await context.desktopAccess.assertAllowed("修改产品 JSON");
     context.productWorkflows.assertIdle(id, "manual");
     const product = db.getProduct(id);
     if (!product) throw productNotFound(id);
@@ -85,6 +90,7 @@ export function registerProductAiIpc(context: MainIpcContext): void {
   // together with any research tasks they satisfy.
   ipcMain.handle("products:updateReviewField", async (event, id: string, input: ManualReviewFieldInput) => {
     assertTrustedSender(event, "products:updateReviewField");
+    await context.desktopAccess.assertAllowed("修改产品字段");
     context.productWorkflows.assertIdle(id, "manual");
     const product = db.getProduct(id);
     if (!product) throw productNotFound(id);
@@ -142,6 +148,7 @@ export function registerProductAiIpc(context: MainIpcContext): void {
   // same durable Agent state machine used by the current conversation UI.
   ipcMain.handle("ai:send", async (_event, localProductId: string, content: string) => {
     if (!context.agentCore) throw new Error("Agent 服务尚未就绪，请重启应用后重试。");
+    await context.desktopAccess.assertAllowed("与 AI 继续对话");
     context.memoryService?.captureExplicitFromUserMessage(content, {
       localProductId,
       sourceKind: "ai:user",
@@ -162,6 +169,7 @@ export function registerProductAiIpc(context: MainIpcContext): void {
     if (field !== "subtitle") {
       throw new Error("AI 字段级重新生成目前仅支持副标题，请回到对话面板继续沟通。");
     }
+    await context.desktopAccess.assertAllowed("使用 AI 重新生成字段");
     const product = db.getProduct(localProductId);
     if (!product) throw productNotFound(localProductId);
     return context.productWorkflows.runExclusive(localProductId, "ai", async () => {

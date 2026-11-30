@@ -24,14 +24,16 @@ export function registerAgentIpc(context: MainIpcContext): void {
   ipcMain.handle("agent:getHistory", (_event, localProductId: string, page: number) => agent().get(localProductId)
     .then((snapshot) => sanitizeAgentSnapshot(snapshot))
     .then((snapshot) => agentHistoryPage(snapshot.events, page)));
-  ipcMain.handle("agent:send", (_event, localProductId: string, content: string) => {
+  ipcMain.handle("agent:send", async (_event, localProductId: string, content: string) => {
+    await context.desktopAccess.assertAllowed("与 AI 继续对话");
     context.memoryService?.captureExplicitFromUserMessage(content, {
       localProductId,
       sourceKind: "agent:user",
     });
     return agent().send(localProductId, content).then(emit);
   });
-  ipcMain.handle("agent:repairIllegalKeywords", (_event, localProductId: string, input: AgentIllegalKeywordRepairInput) => {
+  ipcMain.handle("agent:repairIllegalKeywords", async (_event, localProductId: string, input: AgentIllegalKeywordRepairInput) => {
+    await context.desktopAccess.assertAllowed("让 AI 修复违规词");
     const request = normaliseIllegalKeywordRepairInput(input);
     context.memoryService?.captureExplicitFromUserMessage(request.content, {
       localProductId,
@@ -39,7 +41,8 @@ export function registerAgentIpc(context: MainIpcContext): void {
     });
     return agent().repairIllegalKeywords(localProductId, request).then(emit);
   });
-  ipcMain.handle("agent:respond", (_event, localProductId: string, response: AgentInputResponse) => {
+  ipcMain.handle("agent:respond", async (_event, localProductId: string, response: AgentInputResponse) => {
+    await context.desktopAccess.assertAllowed("回复 AI 的补充提问");
     for (const value of Object.values(response.answers)) {
       const text = Array.isArray(value) ? value.join("\n") : value;
       context.memoryService?.captureExplicitFromUserMessage(text, {
@@ -50,8 +53,15 @@ export function registerAgentIpc(context: MainIpcContext): void {
     }
     return agent().respond(localProductId, response).then(emit);
   });
-  ipcMain.handle("agent:createTrafficChildren", (_event, id: string, routeReviewAuthorized: boolean) => agent().createTrafficChildren(id, routeReviewAuthorized).then(emit));
-  ipcMain.handle("agent:approve", (_event, localProductId: string, response: AgentApprovalResponse) => agent().approve(localProductId, response).then(emit));
+  ipcMain.handle("agent:createTrafficChildren", async (_event, id: string, routeReviewAuthorized: boolean) => {
+    await context.desktopAccess.assertAllowed("生成大交通子产品");
+    return agent().createTrafficChildren(id, routeReviewAuthorized).then(emit);
+  });
+  ipcMain.handle("agent:approve", async (_event, localProductId: string, response: AgentApprovalResponse) => {
+    // 审批会直接触发 VBK 写入，未授权的账号连这一步都不该走到。
+    await context.desktopAccess.assertAllowed("确认方案审批");
+    return agent().approve(localProductId, response).then(emit);
+  });
   ipcMain.handle("agent:pause", (_event, localProductId: string) => agent().pause(localProductId).then(emit));
   ipcMain.handle("agent:resume", (_event, localProductId: string) => agent().resume(localProductId).then(emit));
   ipcMain.handle("agent:abandon", (_event, localProductId: string) => agent().abandon(localProductId).then(emit));

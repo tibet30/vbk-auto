@@ -220,10 +220,12 @@ export async function runAiStage(args: {
       // 输入侧内容审核拒绝：同一份 prompt 再重试只会再被拒一次，
       // 直接交给上层提示改写措辞，不消耗后续重试预算。
       if (lastError.code === "provider_input_moderated") break;
+      // 网关授权拒绝：换账号或开通授权才有效，重试只会白等。
+      if (lastError.code === "provider_desktop_access_denied") break;
     }
   }
 
-  const status: "needs_user" | "failed" = lastError && (lastError.code === "provider_authentication" || lastError.code === "provider_not_configured") ? "failed" : "needs_user";
+  const status: "needs_user" | "failed" = lastError && (lastError.code === "provider_authentication" || lastError.code === "provider_not_configured" || lastError.code === "provider_desktop_access_denied") ? "failed" : "needs_user";
   if (status === "needs_user") {
     logNoProgress("阶段达到 retry 上限未产出任何 accepted 模块", { stage, attempts, localProductId: state.localProductId, code: lastError?.code });
   } else {

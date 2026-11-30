@@ -7,6 +7,7 @@
 #   3. 只把版本号改动提交为 chore: release vX.Y.Z 并 push 当前分支
 #   4. 类型检查、打包 macOS universal 与 Windows x64，上传更新源
 #   5. 回读线上 latest.yml / latest-mac.yml 核对版本
+#   6. 从本次 release 提交生成版本说明并上传（下载页展示）
 #
 # 用法：bash scripts/publish.sh [选项]
 #   --version X.Y.Z   发布指定版本（不再自动升 patch）
@@ -184,28 +185,29 @@ if [[ "$DRY_RUN" == "1" ]]; then
       log "  5. 回读 $MANIFEST_BASE/$manifest 核对 version: $NEXT_VERSION"
     done
   fi
+  log "  6. node scripts/build-release-notes.mjs（生成并上传 $MANIFEST_BASE/release-notes.json）"
   log "dry run 完成"
   exit 0
 fi
 
 if [[ "$NEXT_VERSION" != "$CURRENT_VERSION" ]]; then
-  log "步骤 1/6：写入版本号 $CURRENT_VERSION -> $NEXT_VERSION"
+  log "步骤 1/7：写入版本号 $CURRENT_VERSION -> $NEXT_VERSION"
   npm version "$NEXT_VERSION" --no-git-tag-version >/dev/null
 else
-  log "步骤 1/6：沿用当前版本号 $NEXT_VERSION"
+  log "步骤 1/7：沿用当前版本号 $NEXT_VERSION"
 fi
 
 if [[ "$SKIP_TESTS" == "1" ]]; then
-  log "步骤 2/6：跳过回归门禁"
+  log "步骤 2/7：跳过回归门禁"
 else
-  log "步骤 2/6：回归门禁 npm run test:changed"
+  log "步骤 2/7：回归门禁 npm run test:changed"
   npm run test:changed || die "回归未通过，已终止发布（未提交、未打包、未上传；package.json 已升到 ${NEXT_VERSION}，尚未提交）"
 fi
 
 if [[ "$COMMIT" == "0" ]]; then
-  log "步骤 3/6：跳过 commit / push"
+  log "步骤 3/7：跳过 commit / push"
 else
-  log "步骤 3/6：提交版本号改动"
+  log "步骤 3/7：提交版本号改动"
   staged_version="$(node -p "JSON.parse(require('node:fs').readFileSync('package.json','utf8')).version")"
   [[ "$staged_version" == "$NEXT_VERSION" ]] || die "package.json 版本为 ${staged_version}，与预期 ${NEXT_VERSION} 不一致"
   unexpected="$(git diff -U0 HEAD -- package.json | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | grep -vE '^[+-][[:space:]]*"version":' || true)"
@@ -237,13 +239,13 @@ else
   fi
 fi
 
-log "步骤 4/6：类型检查、打包并上传（npm run ${PUBLISH_SCRIPT}）"
+log "步骤 4/7：类型检查、打包并上传（npm run ${PUBLISH_SCRIPT}）"
 npm run "$PUBLISH_SCRIPT" || die "发布失败，检查上方输出；上传先写临时目录再原子切换，stable 不会被写坏"
 
 if [[ "$VERIFY" == "0" ]]; then
-  warn "步骤 5/6：已按 --no-verify 跳过线上清单核对"
+  warn "步骤 5/7：已按 --no-verify 跳过线上清单核对"
 else
-  log "步骤 5/6：回读线上清单核对版本"
+  log "步骤 5/7：回读线上清单核对版本"
   sleep 2
   for manifest in "${MANIFESTS[@]}"; do
     body="$(curl -fsSL "$MANIFEST_BASE/$manifest")" || die "线上清单读取失败：$MANIFEST_BASE/$manifest"
@@ -252,7 +254,14 @@ else
   done
 fi
 
-log "步骤 6/6：发布完成 v$NEXT_VERSION"
+log "步骤 6/7：生成并上传版本说明"
+if node scripts/build-release-notes.mjs; then
+  log "  版本说明已更新：$MANIFEST_BASE/release-notes.json"
+else
+  warn "版本说明生成或上传失败，下载页停留在上一次内容（不影响本次发布）"
+fi
+
+log "步骤 7/7：发布完成 v$NEXT_VERSION"
 [[ "$TARGET" != "win" ]] && log "macOS：release/三人同游-$NEXT_VERSION-universal.dmg"
 [[ "$TARGET" != "mac" ]] && log "Windows：release/三人同游-$NEXT_VERSION-x64-setup.exe"
 log "清单地址：$MANIFEST_BASE/latest-mac.yml 、 $MANIFEST_BASE/latest.yml"

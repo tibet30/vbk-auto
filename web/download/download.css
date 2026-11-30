@@ -1,0 +1,240 @@
+/* 下载页基础版式：品牌壳、标题、版本读数条与页脚。 */
+
+:root {
+  --blue: #1677ff;
+  --blue-action: #0b66e4;
+  --blue-action-hover: #0a5cd6;
+  --blue-wash: #f2f7ff;
+  --blue-line: #d5e4fb;
+  --orange: #ff8a1f;
+  --ink: #0c1526;
+  --ink-2: #4a5a73;
+  --ink-3: #62718a;
+  --line: #e4e9f2;
+  --wash: #f7f9fd;
+  --paper: #ffffff;
+  --sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Segoe UI", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.edge {
+  height: 3px;
+  background: var(--blue);
+}
+
+.masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 22px 32px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-icon {
+  display: block;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+
+.brand-name {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-3);
+  transition: background 180ms ease;
+}
+
+.status[data-state="ready"] .status-dot {
+  background: var(--orange);
+}
+
+.status[data-state="error"] {
+  color: #b3261e;
+}
+
+.status[data-state="error"] .status-dot {
+  background: #d93025;
+}
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 8px 32px 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 46px;
+  line-height: 1.12;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.lede {
+  margin: 10px 0 0;
+  font-size: 14px;
+  color: var(--ink-2);
+}
+
+.gauge {
+  display: flex;
+  align-items: flex-end;
+  gap: 18px;
+  margin-top: 34px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.gauge-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gauge-block--end {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.gauge-label {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.gauge-value {
+  font-family: var(--mono);
+  font-size: 36px;
+  line-height: 1.08;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.gauge-value--date {
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ink-2);
+}
+
+.gauge-rule {
+  flex: 1;
+  height: 1px;
+  margin-bottom: 12px;
+  background: var(--line);
+}
+
+.section-title {
+  margin: 0 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--ink-3);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 720px;
+  margin: 48px auto 0;
+  padding: 16px 32px 32px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.footer-label {
+  color: var(--ink-3);
+}
+
+.footer code {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 640px) {
+  .masthead,
+  .page,
+  .footer {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+
+  .title {
+    font-size: 32px;
+  }
+
+  .gauge {
+    gap: 12px;
+  }
+
+  .gauge-value {
+    font-size: 24px;
+  }
+
+  .gauge-value--date {
+    font-size: 15px;
+  }
+
+  .gauge-rule {
+    display: none;
+  }
+
+  .gauge-block--end {
+    margin-left: auto;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-dot {
+    transition: none;
+  }
+}

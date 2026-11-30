@@ -1,0 +1,141 @@
+<!doctype html>
+<!-- 三人同游桌面客户端下载页：读取线上 electron-updater 清单，展示最新版本并提供安装包下载。 -->
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>三人同游 桌面工作台 · 下载</title>
+    <meta
+      name="description"
+      content="三人同游桌面工作台最新版本下载，提供 macOS 通用版与 Windows 64 位安装包。"
+    />
+    <meta name="theme-color" content="#1677ff" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <link rel="icon" href="icon.png" />
+    <link rel="apple-touch-icon" href="icon.png" />
+    <link rel="stylesheet" href="download.css" />
+    <link rel="stylesheet" href="builds.css" />
+    <link rel="stylesheet" href="changelog.css" />
+  </head>
+  <body>
+    <div class="edge" aria-hidden="true"></div>
+
+    <header class="masthead">
+      <div class="brand">
+        <img class="brand-icon" src="icon.png" alt="" width="30" height="30" />
+        <span class="brand-name">三人同游</span>
+      </div>
+      <p class="status" id="status" data-state="loading" role="status" aria-live="polite">
+        <span class="status-dot" aria-hidden="true"></span>
+        <span id="status-text">读取版本</span>
+      </p>
+    </header>
+
+    <main class="page">
+      <section class="release" aria-labelledby="release-title">
+        <h1 class="title" id="release-title">桌面工作台</h1>
+        <p class="lede">本地 AI 行程规划与 VBK 安全录入</p>
+
+        <div class="gauge">
+          <div class="gauge-block">
+            <span class="gauge-label">最新版本</span>
+            <span class="gauge-value" id="version">—</span>
+          </div>
+          <span class="gauge-rule" aria-hidden="true"></span>
+          <div class="gauge-block gauge-block--end">
+            <span class="gauge-label">发布日期</span>
+            <span class="gauge-value gauge-value--date" id="release-date">—</span>
+          </div>
+        </div>
+      </section>
+
+      <section class="builds" aria-labelledby="builds-title">
+        <h2 class="section-title" id="builds-title">安装包</h2>
+        <p class="device-banner" id="device-banner" hidden>请用 macOS 或 Windows 电脑打开。</p>
+        <ul class="spec">
+          <li class="spec-row" data-platform="mac">
+            <div class="spec-identity">
+              <span class="spec-name">macOS<span class="spec-current" hidden>当前设备</span></span>
+              <span class="spec-arch">通用版 · Apple 芯片与 Intel</span>
+            </div>
+            <span class="spec-file">
+              <span class="spec-format">DMG</span>
+              <span class="spec-size" data-field="size">—</span>
+            </span>
+            <a class="spec-action" data-field="link" href="#" aria-disabled="true">
+              <span>下载</span>
+              <svg viewBox="0 0 16 16" aria-hidden="true" width="14" height="14">
+                <path
+                  d="M8 2.5v8m0 0 3-3m-3 3-3-3M2.5 12.5h11"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </a>
+          </li>
+
+          <li class="spec-row" data-platform="win">
+            <div class="spec-identity">
+              <span class="spec-name">Windows<span class="spec-current" hidden>当前设备</span></span>
+              <span class="spec-arch">64 位</span>
+            </div>
+            <span class="spec-file">
+              <span class="spec-format">EXE</span>
+              <span class="spec-size" data-field="size">—</span>
+            </span>
+            <a class="spec-action" data-field="link" href="#" aria-disabled="true">
+              <span>下载</span>
+              <svg viewBox="0 0 16 16" aria-hidden="true" width="14" height="14">
+                <path
+                  d="M8 2.5v8m0 0 3-3m-3 3-3-3M2.5 12.5h11"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                />
+              </svg>
+            </a>
+          </li>
+        </ul>
+        <p class="builds-note" id="builds-note" hidden></p>
+      </section>
+
+      <section class="changelog-section" id="changelog-section" aria-labelledby="changelog-title" hidden>
+        <h2 class="section-title" id="changelog-title">版本说明</h2>
+        <ol class="changelog" id="changelog"></ol>
+        <details class="changelog-more" id="changelog-more" hidden>
+          <summary>更早的版本</summary>
+          <ol class="changelog" id="changelog-earlier"></ol>
+        </details>
+      </section>
+
+      <section class="install" aria-labelledby="install-title">
+        <h2 class="section-title" id="install-title">安装</h2>
+        <dl class="install-list">
+          <div class="install-item">
+            <dt>macOS</dt>
+            <dd>打开 DMG，把「三人同游」拖入「应用程序」。首次打开若被系统拦截，到「系统设置 › 隐私与安全性」点「仍要打开」。</dd>
+          </div>
+          <div class="install-item">
+            <dt>Windows</dt>
+            <dd>运行安装程序。若出现 SmartScreen 提示，点「更多信息」后选择「仍要运行」。</dd>
+          </div>
+        </dl>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span class="footer-label">更新源</span>
+      <code>downloads/sanrentongyou/updates/stable</code>
+    </footer>
+
+    <script type="module" src="download.js"></script>
+  </body>
+</html>

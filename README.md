@@ -32,7 +32,7 @@ npm run package
 
 ## 一键发布（推荐入口）
 
-用户说「执行发布」时，唯一入口是 `scripts/publish.sh`：升一个 patch 版本、跑回归门禁、提交并 push 版本号、打包两个平台并上传更新源、回读线上清单核对版本。
+用户说「执行发布」时，唯一入口是 `scripts/publish.sh`：升一个 patch 版本、跑回归门禁、提交并 push 版本号、打包两个平台并上传更新源、回读线上清单核对版本、生成并上传版本说明。
 
 ```bash
 bash scripts/publish.sh              # 1.1.17 -> 1.1.18，check + 打包 + 上传 + 线上核对
@@ -133,6 +133,33 @@ npm run package:win
 
 Windows 安装包需要在 Windows 机器上构建，确保 `better-sqlite3` 等原生依赖按 Windows 目标重新安装/重建。构建产物会输出到 `release/`，文件名形如 `三人同游-1.1.0-x64-setup.exe`。
 
+## 下载页
+
+桌面客户端下载页托管在 `https://www.atdtour.com/downloads/sanrentongyou/`，源码在 `web/download/`。
+
+页面在浏览器里读取同目录的 `updates/stable/latest-mac.yml` 与 `updates/stable/latest.yml`，展示最新版本、发布日期、安装包体积和下载入口，并按访问设备标注当前平台；手机访问时提示改用电脑下载。发布新版本后页面自动跟随线上清单，**不需要重新部署**。
+
+只有页面本身改动时才需要同步：
+
+```bash
+bash scripts/deploy-download-page.sh --dry-run   # 预览同步计划
+bash scripts/deploy-download-page.sh             # 上传 + 回读验证
+```
+
+默认目标 `sx2:/data/www/web/downloads/sanrentongyou`，可用 `VBK_DOWNLOAD_PAGE_REMOTE_DIR`、`VBK_DOWNLOAD_PAGE_URL`、`VBK_UPDATE_SSH_HOST` 覆盖。脚本只同步页面文件并把它们改成 `644`，不触碰 `updates/`；上传后回读页面与各资源确认可访问，并打印线上 macOS 清单版本。
+
+清单读取失败时页面显示错误和重试入口，不退回到可能过期的版本号。清单里的 `url` 相对清单所在目录解析（electron-updater 约定），由 [manifest.js](web/download/manifest.js) 的 `resolveArtifactPath` 负责，回归见 [download-page.test.ts](test/web/download-page.test.ts)。
+
+页面下方的「版本说明」读取同目录的 `updates/stable/release-notes.json`，按版本列出新功能、修复与改进（最新 3 个直接展示，更早的折叠）。该文件由 `scripts/build-release-notes.mjs` 从 git 提交生成：以 `chore: release vX.Y.Z` 提交为版本边界，把区间内的 `feat` / `fix` / `refactor·perf·style·build` 分组，`test` / `docs` / `chore` / `ci` 不展示。`scripts/publish.sh` 会在回读清单后自动跑这一步，失败只告警不阻断发布。手动重跑：
+
+```bash
+npm run release:notes                        # 生成并上传
+npm run release:notes -- --dry-run           # 只预览各版本条目数
+npm run release:notes -- --no-upload --output /tmp/notes.json
+```
+
+版本区间内没有提交的版本会显示「本次发布未记录具体变更」——它是 git 里的真实状态，说明该版本发布前没有提交代码。回归见 [release-notes.test.ts](test/web/release-notes.test.ts)。
+
 ## 验证
 
 ```bash
@@ -185,6 +212,7 @@ src/
   renderer/             React 工作台界面
   shared/               主进程与界面共享的类型契约
 test/                   自动化与产品协议测试
+web/download/           桌面客户端下载页（静态托管在 downloads/sanrentongyou/）
 ```
 
 AI 密钥通过桌面端设置保存到 userData 下权限为 0600 的本地文件；renderer 只能读取 `hasKey`，不能取回明文。不要将真实密钥或 VBK Cookie 写入仓库、测试或日志。

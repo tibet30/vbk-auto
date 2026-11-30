@@ -24,6 +24,7 @@
     "release:online": "node scripts/publish-current-update.mjs",
     "release:online:mac": "node scripts/publish-current-mac-update.mjs",
     "release:online:win": "node scripts/publish-current-win-update.mjs",
+    "release:notes": "node scripts/build-release-notes.mjs",
     "test": "node scripts/run-tests.mjs unit --changed",
     "test:changed": "node scripts/run-tests.mjs all --changed",
     "test:integration": "node scripts/run-tests.mjs integration",

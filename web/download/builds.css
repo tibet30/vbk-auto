@@ -1,0 +1,219 @@
+/* 下载页安装包规格表、状态提示与安装说明。 */
+
+.builds {
+  margin-top: 44px;
+}
+
+.spec {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.spec-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 20px;
+  padding: 18px 14px;
+  border-bottom: 1px solid var(--line);
+  transition: background 180ms ease, box-shadow 180ms ease;
+}
+
+.spec-row.is-current {
+  background: var(--blue-wash);
+  box-shadow: inset 2px 0 0 var(--blue);
+}
+
+.spec-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.spec-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.spec-current {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--blue-line);
+  color: #0b4ea2;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.spec-arch {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.spec-file {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.spec-format {
+  color: var(--ink-3);
+}
+
+.spec-size:empty::before {
+  content: "—";
+  color: var(--ink-3);
+}
+
+.spec-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 92px;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--blue-action);
+  border-radius: 8px;
+  background: var(--blue-action);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.spec-action:hover {
+  background: var(--blue-action-hover);
+  border-color: var(--blue-action-hover);
+}
+
+.spec-action svg {
+  transition: transform 180ms ease;
+}
+
+.spec-action:hover svg {
+  transform: translateY(1.5px);
+}
+
+.spec-action:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.spec-row:not(.is-current) .spec-action {
+  background: #fff;
+  color: var(--blue-action);
+  border-color: var(--blue-line);
+}
+
+.spec-row:not(.is-current) .spec-action:hover {
+  background: var(--blue-wash);
+  border-color: var(--blue);
+}
+
+.spec-row .spec-action[aria-disabled="true"],
+.spec-row .spec-action[aria-disabled="true"]:hover {
+  pointer-events: none;
+  background: var(--wash);
+  border-color: var(--line);
+  color: var(--ink-3);
+}
+
+.device-banner {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--blue-line);
+  border-radius: 8px;
+  background: var(--blue-wash);
+  font-size: 12px;
+  color: #0b4ea2;
+}
+
+.builds-note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+.builds-note[data-state="error"] {
+  color: #b3261e;
+}
+
+.note-retry {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue-action);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.install {
+  margin-top: 44px;
+}
+
+.install-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 28px;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.install-item dt {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.install-item dd {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+
+@media (max-width: 640px) {
+  .spec-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 12px;
+  }
+
+  .spec-file {
+    justify-self: end;
+  }
+
+  .spec-action {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .install-list {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spec-row,
+  .spec-action,
+  .spec-action svg {
+    transition: none;
+  }
+}

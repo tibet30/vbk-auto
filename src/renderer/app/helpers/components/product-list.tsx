@@ -198,7 +198,7 @@ function ProductRow({ item, disabled, confirming, deleting, resuming, onOpen, on
         <div className={styles.productDeleteConfirm} role="group" aria-label={`确认删除产品：${item.name}`}>
           <div>
             <strong>删除「{item.name}」？</strong>
-            <small>将永久删除本机的产品方案、对话、核查任务和录入记录；不会删除 VBK 平台上的产品。</small>
+            <small>永久删除本机的产品方案、对话、核查任务和录入记录；VBK 平台上的产品不受影响。</small>
           </div>
           <div className={styles.productDeleteActions}>
             <button className={`${shared.btn} ${shared.btnSm}`} type="button" onClick={onCancelDelete} disabled={deleting}>取消</button>

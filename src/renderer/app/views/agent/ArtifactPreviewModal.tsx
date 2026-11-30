@@ -33,7 +33,7 @@ export function ArtifactPreviewModal(props: {
         <header className={styles.head}>
           <div className={styles.titleBlock}>
             <h2>{title}</h2>
-            <p>只渲染静态内容：样式已内联，脚本不会执行。</p>
+            <p>只渲染静态内容：样式已内联，脚本不执行。</p>
           </div>
           {onOpenInBrowser && (
             <button type="button" className={styles.secondary} onClick={onOpenInBrowser}>

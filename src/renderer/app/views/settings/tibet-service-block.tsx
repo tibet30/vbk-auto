@@ -75,7 +75,7 @@ export function TibetServiceBlock() {
       <div className={styles.icon}><KeyRound size={17} /></div>
       <div>
         <h2 id="tibet-service-title">三人同游服务令牌</h2>
-        <p>智能体调用三人同游服务端接口的凭证。保存在本机（仅本人可读），明文不会回传界面。</p>
+        <p>智能体调用三人同游服务端接口的凭证；保存在本机，仅本人可读，明文不回传界面。</p>
       </div>
     </div>
 

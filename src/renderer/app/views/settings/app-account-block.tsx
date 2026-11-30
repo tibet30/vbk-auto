@@ -22,7 +22,7 @@ export function AppAccountBlock() {
       <div className={styles.icon}><UserRound size={17} /></div>
       <div>
         <h2 id="app-account-title">应用账号</h2>
-        <p>用于进入三人同游，与下方 VBK 店铺账号相互独立。</p>
+        <p>与 VBK 店铺账号相互独立。</p>
       </div>
     </div>
     <div className={styles.accountRow}>

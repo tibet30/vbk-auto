@@ -97,7 +97,7 @@ export function AppLoginPage({ controller }: { controller: AppAuthController }) 
         <div className={styles.contextBody}>
           <p className={styles.contextKicker}>安全进入工作台</p>
           <h1>先确认操作者，<br />再连接 VBK。</h1>
-          <p className={styles.contextCopy}>这里登录的是三人同游应用账号。进入程序后，仍可独立登录或切换 VBK 店铺账号。</p>
+          <p className={styles.contextCopy}>登录三人同游应用账号；进入程序后可另行登录 VBK 店铺账号。</p>
           <ol className={styles.boundaryList}>
             <li><span>1</span><div><strong>应用账号</strong><small>控制谁可以进入本机工作台</small></div></li>
             <li><span>2</span><div><strong>VBK 账号</strong><small>控制携程后台读取与产品录入</small></div></li>

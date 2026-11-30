@@ -69,7 +69,7 @@ export function AppTasksPage({ model }: { model: AppModel }) {
           <div className={styles.emptyState}>
             <ListChecks size={28} aria-hidden="true" />
             <h2>{workflowTasks.length ? "当前筛选下没有任务" : "还没有后台任务"}</h2>
-            <p>在创建产品时选择“一键生成并录入携程”，任务会立即出现在这里。</p>
+            <p>创建产品时勾选“一键生成并录入携程”，任务出现在本列表。</p>
           </div>
         ) : (
           <ul className={styles.taskList} aria-label="后台任务列表">

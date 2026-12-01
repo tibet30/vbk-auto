@@ -1,4 +1,6 @@
 import type { AgentSnapshot } from "../../shared/contracts.js";
+import { logWarn } from "../../shared/log-timestamp.js";
+import { describeAgentFailure } from "./agent-failure.js";
 import { completeWithRetries } from "./core-model.js";
 import { trackProductExecution } from "../operations/product-execution-clock.js";
 import { AgentSnapshotManager, materialWriteResults, type AgentStreamState, type TurnToken } from "./core-snapshot.js";
@@ -143,10 +145,12 @@ export class AgentTurnLoop {
           if (!this.snapshots.current(failed, token)) continue;
           this.snapshots.interruptStreaming(failed, "生成中断，请重试。", modelTurnId);
           if (failed.run) {
+            const failure = describeAgentFailure(error);
+            if (failure.detail) logWarn("[agent] run failed", failure.detail);
             failed.run.status = "failed";
-            failed.run.error = error instanceof Error ? error.message : String(error);
+            failed.run.error = failure.message;
             this.snapshots.touch(failed.run);
-            this.snapshots.event(failed, "status", failed.run.error, { status: "failed" });
+            this.snapshots.event(failed, "status", failure.message, { status: "failed" });
           }
           this.snapshots.save(failed);
           break;
@@ -203,10 +207,12 @@ export class AgentTurnLoop {
     } catch (error) {
       const failed = this.snapshots.load(id);
       if (failed.run?.status === "running") {
+        const failure = describeAgentFailure(error);
+        if (failure.detail) logWarn("[agent] run failed", failure.detail);
         failed.run.status = "failed";
-        failed.run.error = error instanceof Error ? error.message : String(error);
+        failed.run.error = failure.message;
         this.snapshots.touch(failed.run);
-        this.snapshots.event(failed, "status", failed.run.error, { status: "failed" });
+        this.snapshots.event(failed, "status", failure.message, { status: "failed" });
         this.snapshots.save(failed);
       }
     } finally {

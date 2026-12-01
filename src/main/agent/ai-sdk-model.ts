@@ -3,6 +3,7 @@ import { isStepCount, jsonSchema, streamText, type LanguageModel, type ModelMess
 import { stripAgentReasoning } from "../../shared/agent-visible-text.js";
 import { logWarn } from "../../shared/log-timestamp.js";
 import { attemptWithPromptRepair, sanitisePromptMessages, type PromptRepairLevel } from "../ai/prompt-moderation-repair.js";
+import { mergeEmptyStreamFailure, statusOf } from "./agent-failure.js";
 import { toModelMessages } from "./ai-sdk-transcript.js";
 import type { AgentModel, AgentModelInput, AgentModelMessage, AgentModelResult, AgentToolCall, AgentToolDefinition } from "./types.js";
 
@@ -90,8 +91,8 @@ export class AiSdkAgentModel implements AgentModel {
         }
       }
     } catch (error) {
-      if (signal.aborted) throw new Error("模型响应超时，请重试。");
-      throw withResponseBody(error);
+      if (signal.aborted) throw timeoutError(streamFailure);
+      throw streamEndFailure(withResponseBody(error), streamFailure);
     }
 
     const [finishReason, providerCalls, usage] = await Promise.all([
@@ -99,12 +100,12 @@ export class AiSdkAgentModel implements AgentModel {
       result.toolCalls,
       result.totalUsage,
     ]).catch((error: unknown) => {
-      if (signal.aborted) throw new Error("模型响应超时，请重试。");
-      throw withResponseBody(error);
+      if (signal.aborted) throw timeoutError(streamFailure);
+      throw streamEndFailure(withResponseBody(error), streamFailure);
     });
 
     if (signal.aborted && finishReason !== "stop" && finishReason !== "tool-calls") {
-      throw new Error("模型响应超时，请重试。");
+      throw timeoutError(streamFailure);
     }
     if (finishReason === "length") {
       throw new Error("模型响应因长度限制被截断，请减少上下文后重试。");
@@ -175,12 +176,36 @@ function toToolCall(id: string, name: string, input: unknown): AgentToolCall {
  * 不写日志就只能看到「没有内容」这句话，无法定位。
  */
 function emptyOutputError(streamFailure: unknown, message: string): Error {
-  const detail = streamFailure instanceof Error ? streamFailure.message : "";
-  if (detail) logWarn("[agent] model stream ended without content", detail);
+  const detail = textOf(streamFailure);
+  logWarn("[agent] model stream ended without content", detail || message);
   const error = new Error(message);
   error.name = "AgentEmptyOutputError";
   if (detail) Object.assign(error, { agentDetail: detail });
+  const status = statusOf(streamFailure);
+  if (status !== undefined) Object.assign(error, { statusCode: status });
   return error;
+}
+
+/** 流内抛错且属于空流时，SDK 的通用英文必须被 onError 里的真实原因替换掉。 */
+function streamEndFailure(error: unknown, streamFailure: unknown): unknown {
+  return mergeEmptyStreamFailure(error, streamFailure) ?? error;
+}
+
+/** 超时优先于上游错误，但上游原文仍需落日志，否则无法区分「真超时」与「上游先报错」。 */
+function timeoutError(cause: unknown): Error {
+  const error = new Error("模型响应超时，请重试。");
+  error.name = "AgentTimeoutError";
+  const detail = textOf(cause);
+  if (detail) {
+    logWarn("[agent] model request timed out", detail);
+    Object.assign(error, { agentDetail: detail });
+  }
+  return error;
+}
+
+function textOf(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  return value instanceof Error ? value.message.trim() : "";
 }
 
 /**

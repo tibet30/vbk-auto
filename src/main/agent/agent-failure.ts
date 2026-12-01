@@ -8,6 +8,7 @@ export interface AgentFailureText {
 }
 
 const CHINESE = /[\u4e00-\u9fff]/u;
+const EMPTY_STREAM = /no output generated|without a finish chunk|empty (?:response|stream)/i;
 const EMPTY_OUTPUT = /no output generated|without a finish chunk|empty (?:response|stream)|未返回可用内容|响应为空/i;
 const TIMEOUT = /timeout|timed out|aborterror|aborted|模型响应超时/i;
 const CONTEXT_LIMIT = /context[_ -]?length|maximum context|prompt is too long|too many tokens|token limit|reduce the length/i;
@@ -26,11 +27,14 @@ function nameOf(error: unknown): string {
   return typeof name === "string" ? name : "";
 }
 
-function statusOf(error: unknown): number | undefined {
+/** SDK 重试耗尽后会把上游错误包进 RetryError.lastError，状态码只在里层。 */
+export function statusOf(error: unknown, depth = 0): number | undefined {
   if (!error || typeof error !== "object") return undefined;
-  const record = error as { status?: unknown; statusCode?: unknown };
+  const record = error as { status?: unknown; statusCode?: unknown; lastError?: unknown; cause?: unknown };
   const value = record.statusCode ?? record.status;
-  return typeof value === "number" ? value : undefined;
+  if (typeof value === "number") return value;
+  if (depth >= 2) return undefined;
+  return statusOf(record.lastError, depth + 1) ?? statusOf(record.cause, depth + 1);
 }
 
 function isAbort(error: unknown): boolean {
@@ -80,6 +84,31 @@ export function describeAgentFailure(error: unknown): AgentFailureText {
   }
   if (raw && CHINESE.test(raw)) return { message: raw };
   return failureText(error, "任务执行失败，请重试。", raw);
+}
+
+/** 空流判定：SDK 会把「流在产出前结束」统一成一句通用英文，真实原因只留在 onError 回调里。 */
+export function isEmptyStreamFailure(value: unknown): boolean {
+  return EMPTY_STREAM.test(messageOf(value));
+}
+
+/**
+ * 合并空流的两处证据：SDK 通用英文 + onError 回调里的上游原文。
+ * 返回 undefined 表示不是空流，调用方应原样保留自己的错误。
+ */
+export function mergeEmptyStreamFailure(
+  error: unknown,
+  streamFailure: unknown,
+  message = "模型响应为空：未返回可用内容。",
+): Error | undefined {
+  if (!isEmptyStreamFailure(error) && !isEmptyStreamFailure(streamFailure)) return undefined;
+  const detail = messageOf(streamFailure) || messageOf(error);
+  if (detail) logWarn("[agent] model stream ended without content", detail);
+  const merged = new Error(message);
+  merged.name = "AgentEmptyOutputError";
+  if (detail) Object.assign(merged, { agentDetail: detail });
+  const status = statusOf(streamFailure) ?? statusOf(error);
+  if (status !== undefined) Object.assign(merged, { statusCode: status });
+  return merged;
 }
 
 /** 出口统一包装：已是中文的原始错误保持原对象，其余替换成中文文案并保留诊断信息。 */

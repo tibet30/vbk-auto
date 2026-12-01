@@ -43,7 +43,7 @@ test("排队后真正执行失败才暂停该产品，后续产品仍可执行",
   const coordinator = new ProductWorkflowCoordinator(); const events: string[] = [];
   await runQueuedApprovedWorkflow({ id: "failed", approval, coordinator, snapshot: () => snapshot(),
     execute: async () => { throw new Error("remote error"); }, complete: async () => { events.push("complete"); }, pause: async message => { events.push(message); } });
-  assert.deepEqual(events, ["remote error"]);
+  assert.deepEqual(events, ["任务执行失败，请重试。"]);
   assert.equal(await coordinator.runExclusive("next", "automation", async () => "next"), "next");
 });
 

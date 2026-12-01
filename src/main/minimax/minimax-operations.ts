@@ -7,6 +7,7 @@ import type {
 } from "../../shared/contracts.js";
 import { logInfo, logWarn } from "../../shared/log-timestamp.js";
 import { logAIPrompt } from "../ai/prompt-log.js";
+import { gatewayAttributionFields } from "../ai/product-attribution.js";
 import {
   MiniMaxServiceError,
   advisorOutcomeSchema,
@@ -67,7 +68,7 @@ function parseDisambiguateContext(
 export async function diagnoseAutomationFailure(
   config: MiniMaxConfig,
   input: AdvisorRequest & {
-    usage?: { localProductId: string; stage?: string; onEvent?: (event: AiUsageEvent) => void };
+    usage?: { localProductId: string; productName?: string; stage?: string; onEvent?: (event: AiUsageEvent) => void };
   },
 ): Promise<AdvisorOutcome> {
   const label = providerLabel(config);
@@ -141,7 +142,7 @@ export async function diagnoseAutomationFailure(
 export async function disambiguateOption(
   config: MiniMaxConfig,
   input: DisambiguateRequest & {
-    usage?: { localProductId: string; stage?: string; onEvent?: (event: AiUsageEvent) => void };
+    usage?: { localProductId: string; productName?: string; stage?: string; onEvent?: (event: AiUsageEvent) => void };
   },
 ): Promise<DisambiguateOutcome> {
   const label = providerLabel(config);
@@ -170,6 +171,11 @@ export async function disambiguateOption(
       tool_choice: { type: "function", function: { name: "submit_disambiguation" } },
       thinking: { type: "disabled" },
       service_tier: miniMaxServiceTier(),
+      ...gatewayAttributionFields(config.provider, {
+        ...(input.usage?.localProductId ? { productId: input.usage.localProductId } : {}),
+        ...(input.usage?.productName ? { productName: input.usage.productName } : {}),
+        source: "planning",
+      }),
     } as never);
     emitMiniMaxUsage(config, input.usage, "automation.disambiguate", input.usage?.stage ?? input.kind, Date.now() - startedAt, response);
     const toolCall = response.choices[0]?.message.tool_calls?.find(
@@ -213,7 +219,7 @@ export async function regenerateSubtitle(
   config: MiniMaxConfig,
   input: {
     product: Record<string, unknown>;
-    usage?: { localProductId: string; onEvent?: (event: AiUsageEvent) => void };
+    usage?: { localProductId: string; productName?: string; onEvent?: (event: AiUsageEvent) => void };
     signal?: AbortSignal;
   },
 ): Promise<string> {
@@ -249,6 +255,11 @@ export async function regenerateSubtitle(
       tools: [subtitleTool],
       tool_choice: { type: "function", function: { name: "submit_subtitle" } },
       ...providerParams,
+      ...gatewayAttributionFields(config.provider, {
+        ...(input.usage?.localProductId ? { productId: input.usage.localProductId } : {}),
+        ...(input.usage?.productName ? { productName: input.usage.productName } : {}),
+        source: "chat",
+      }),
     } as never, { signal: input.signal });
     emitMiniMaxUsage(config, input.usage, "chat.regenerate", "subtitle", Date.now() - startedAt, response);
     const toolCall = response.choices[0]?.message.tool_calls?.find(

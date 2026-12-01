@@ -11,6 +11,7 @@ import type { AgentThreadSummary } from "../../shared/contracts-agent-workspace.
 import type { MainIpcContext } from "../ipc/context.js";
 import { createAgentModel } from "../agent/agent-model-factory.js";
 import { planningTransportOptions } from "../planning/adapters/openai-compatible-transport.js";
+import { gatewayAttributionFields } from "../ai/product-attribution.js";
 
 const SYSTEM_INSTRUCTIONS = `你是三人同游智能体，帮助运营完成通用办公任务。
 你可以调用已安装 Skill 的工具：读取类动作会直接执行并留下审计收据；写入、删除类动作必须先由运营授权，批准前不会发生任何外部写入。
@@ -40,11 +41,15 @@ export async function createModelProvider(input: {
   const profile = aiProviderConfig(settings, settings.aiProvider);
   const key = await input.context.apiKey(settings.aiProvider);
   if (!key) throw new Error("请先在设置中配置当前 AI 服务的密钥。");
+  const transport = planningTransportOptions(settings.aiProvider);
   const model = createAgentModel({
     apiKey: key,
     baseUrl: profile.baseUrl,
     model: profile.model,
-    extraParams: planningTransportOptions(settings.aiProvider).extraParams,
+    extraParams: {
+      ...(transport.extraParams ?? {}),
+      ...gatewayAttributionFields(settings.aiProvider, { source: "workspace" }),
+    },
   });
   let memories: string[] = [];
   try {

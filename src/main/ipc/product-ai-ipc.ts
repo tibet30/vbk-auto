@@ -178,7 +178,7 @@ export function registerProductAiIpc(context: MainIpcContext): void {
       const usageEvents: AiUsageEvent[] = [];
       const subtitle = await service.regenerateSubtitle({
         product: product.product,
-        usage: { localProductId, onEvent: (event) => usageEvents.push(event) },
+        usage: { localProductId, productName: product.name, onEvent: (event) => usageEvents.push(event) },
       });
       if (usageEvents.length > 0) {
         usageEvents.forEach((event) => recordAgentUsage(db, localProductId, event));

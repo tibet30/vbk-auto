@@ -21,6 +21,7 @@ import { productNotFound } from "../infrastructure/db-errors.js";
 import { AgentCore } from "./core.js";
 import { SAFE_STARTUP_EXTERNAL_ACTION_BLOCK_REASON } from "./safe-startup-agent-guard.js";
 import { createAgentModel } from "./agent-model-factory.js";
+import { gatewayAttributionFields, productAttribution } from "../ai/product-attribution.js";
 import { createAgentBusinessTools, agentProductVersion } from "./integration.js";
 import { agentPlannerContextForRun, agentTaskContext } from "./integration-context.js";
 import { agentCompletionGate, approvalForRun, buildAgentApproval, recoverEquivalentApproval } from "./integration-gates.js";
@@ -67,8 +68,12 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
       const profile = aiProviderConfig(settings, settings.aiProvider);
       const key = await apiKey(settings.aiProvider);
       if (!key) throw new Error("请先在设置中配置当前 AI 服务的密钥。");
+      const transport = planningTransportOptions(settings.aiProvider);
       return createAgentModel({ apiKey: key, baseUrl: profile.baseUrl, model: profile.model,
-        extraParams: planningTransportOptions(settings.aiProvider).extraParams,
+        extraParams: {
+          ...(transport.extraParams ?? {}),
+          ...gatewayAttributionFields(settings.aiProvider, productAttribution(db, localProductId, "chat")),
+        },
         onUsage: (usage) => recordAgentUsage(db, localProductId, {
           id: crypto.randomUUID(), source: "chat.reply", stage: "agent", model: profile.model, provider: settings.aiProvider,
           status: "ok", startedAt, endedAt: new Date().toISOString(), durationMs: Date.now() - Date.parse(startedAt),
@@ -100,7 +105,9 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
         if (!key) throw new Error("请先配置 AI 密钥。");
         const product = db.getProduct(localProductId);
         if (!product) throw productNotFound(localProductId);
-        const adapter = new OpenAICompatiblePlannerAdapter({ apiKey: key, baseUrl: profile.baseUrl, model: profile.model, ...planningTransportOptions(settings.aiProvider),
+        const transport = planningTransportOptions(settings.aiProvider);
+        const adapter = new OpenAICompatiblePlannerAdapter({ apiKey: key, baseUrl: profile.baseUrl, model: profile.model, ...transport,
+          extraParams: { ...(transport.extraParams ?? {}), ...gatewayAttributionFields(settings.aiProvider, productAttribution(db, localProductId, "planning")) },
           presentationRejectedWords: db.listRejectedPresentationWords(), itineraryRejectedWords: db.listRejectedItineraryWords(), basicInfoRejectedWords: db.listRejectedBasicInfoWords(), provider: settings.aiProvider, recordUsage: (event) => recordAgentUsage(db, localProductId, event) });
         // The adapter owns the stage-specific function schema. Its context is
         // intentionally a single current-product snapshot for this one-shot run.
@@ -124,20 +131,28 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
         return adapter.generateStage({ stage, context: plannerContext, previousError });
       },
       generateItineraryDayTitles: async (localProductId, requests) => (await context.aiService())
-        .generateItineraryDayTitles(requests, { localProductId, onEvent: (event) => recordAgentUsage(db, localProductId, event) }),
+        .generateItineraryDayTitles(requests, {
+          localProductId,
+          productName: db.getProduct(localProductId)?.name,
+          onEvent: (event) => recordAgentUsage(db, localProductId, event),
+        }),
       structureDailyRoute: async (localProductId, request) => (await context.aiService())
-        .generateDailyRouteStructure(request, { localProductId, onEvent: (event) => recordAgentUsage(db, localProductId, event) }),
+        .generateDailyRouteStructure(request, {
+          localProductId,
+          productName: db.getProduct(localProductId)?.name,
+          onEvent: (event) => recordAgentUsage(db, localProductId, event),
+        }),
       disambiguatePoiOption: async ({ localProductId, desired, product, candidates, context: poiContext }) => {
         const outcome = await (await context.aiService()).disambiguateOption({
           kind: "spot", desired, product, candidates, ...(poiContext ? { context: poiContext } : {}),
-          usage: { localProductId, stage: "planningPoiSelection" },
+          usage: { localProductId, productName: db.getProduct(localProductId)?.name, stage: "planningPoiSelection" },
         });
         return { pickedText: outcome.pickedText, confidence: outcome.confidence, reasoning: outcome.reasoning };
       },
       disambiguateStationOption: async ({ localProductId, stationSubtype, desired, product, candidates }) => {
         const outcome = await (await context.aiService()).disambiguateOption({
           kind: "station", stationSubtype, desired, product, candidates,
-          usage: { localProductId, stage: "trafficLineStationSelection" },
+          usage: { localProductId, productName: db.getProduct(localProductId)?.name, stage: "trafficLineStationSelection" },
         });
         return { pickedText: outcome.pickedText, reasoning: outcome.reasoning };
       },

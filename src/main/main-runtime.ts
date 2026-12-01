@@ -4,6 +4,8 @@ import { aiProviderConfig, aiProviderLabel as resolveAiProviderLabel } from "../
 import { resolveSystemNotificationsEnabled } from "../shared/system-notification-settings.js";
 import { logWarn } from "../shared/log-timestamp.js";
 import { OpenAICompatiblePlannerAdapter, planningTransportOptions } from "./planning/adapters/openai-compatible-adapter.js";
+import { attributionFields } from "../shared/ai-attribution.js";
+import { gatewayAttributionFields, productAttribution } from "./ai/product-attribution.js";
 import { MiniMaxService } from "./minimax/minimax.js";
 import { productNotFound } from "./infrastructure/db-errors.js";
 import { systemNotificationsSupported } from "./infrastructure/system-notifications.js";
@@ -85,11 +87,16 @@ export function createMainAiRuntime(input: {
     if (!hasActiveKey) return { planner };
     try {
       const providerProfile = aiProviderConfig(settings, settings.aiProvider);
+      const transport = planningTransportOptions(settings.aiProvider);
       const resolverAdapter = new OpenAICompatiblePlannerAdapter({
         apiKey: await apiKey(settings.aiProvider),
         baseUrl: providerProfile.baseUrl,
         model: providerProfile.model,
-        ...planningTransportOptions(settings.aiProvider),
+        ...transport,
+        extraParams: {
+          ...(transport.extraParams ?? {}),
+          ...gatewayAttributionFields(settings.aiProvider, productAttribution({ getProduct: (id) => input.getDb().getProduct(id) }, localProductId, "planning")),
+        },
       });
       return {
         planner: { ...planner, resolvePoiName: resolverAdapter.resolvePoiName.bind(resolverAdapter) },

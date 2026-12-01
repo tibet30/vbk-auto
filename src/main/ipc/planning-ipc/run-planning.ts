@@ -19,6 +19,8 @@ import { isProductForm } from "../../../shared/product-form.js";
 import { runPlan } from "../../planning/plan-orchestrator.js";
 import { hasIncompleteItineraryPois } from "../../planning/poi-enrichment.js";
 import { OpenAICompatiblePlannerAdapter, planningTransportOptions } from "../../planning/adapters/openai-compatible-adapter.js";
+import { attributionFields } from "../../../shared/ai-attribution.js";
+import { gatewayAttributionFields, productAttribution } from "../../ai/product-attribution.js";
 import { DbGenerationStateStore, DbOrchestratorRuntime } from "../../planning/runtime.js";
 import { syncProductStatusAfterRunPlan } from "../../planning/product-status-sync.js";
 import { productNotFound } from "../../infrastructure/db-errors.js";
@@ -60,7 +62,7 @@ export function createRunPlanning(context: MainIpcContext, handlePreflightFailur
               desired,
               product: trafficProduct,
               candidates,
-              usage: { localProductId: id, stage: "trafficLineStationSelection" },
+              usage: { localProductId: id, productName: db.getProduct(id)?.name, stage: "trafficLineStationSelection" },
             });
             return { pickedText: outcome.pickedText, reasoning: outcome.reasoning };
           },
@@ -72,7 +74,7 @@ export function createRunPlanning(context: MainIpcContext, handlePreflightFailur
             product: poiProduct,
             candidates,
             ...(poiContext ? { context: poiContext } : {}),
-            usage: { localProductId: poiProductId, stage: "planningPoiSelection" },
+            usage: { localProductId: poiProductId, productName: db.getProduct(poiProductId)?.name, stage: "planningPoiSelection" },
           });
           return { pickedText: outcome.pickedText, confidence: outcome.confidence, reasoning: outcome.reasoning };
         },
@@ -108,6 +110,7 @@ export function createRunPlanning(context: MainIpcContext, handlePreflightFailur
         const decryptedKey = await apiKey(turnSettings.aiProvider);
         const providerProfile = aiProviderConfig(turnSettings, turnSettings.aiProvider);
         providerLabel = resolveAiProviderLabel(turnSettings);
+        const transport = planningTransportOptions(turnSettings.aiProvider);
         planner = new OpenAICompatiblePlannerAdapter({
           apiKey: decryptedKey,
           presentationRejectedWords: db.listRejectedPresentationWords(),
@@ -115,7 +118,11 @@ export function createRunPlanning(context: MainIpcContext, handlePreflightFailur
           basicInfoRejectedWords: db.listRejectedBasicInfoWords(),
           baseUrl: providerProfile.baseUrl,
           model: providerProfile.model,
-          ...planningTransportOptions(turnSettings.aiProvider),
+          ...transport,
+          extraParams: {
+            ...(transport.extraParams ?? {}),
+            ...gatewayAttributionFields(turnSettings.aiProvider, productAttribution(db, localProductId, "planning")),
+          },
         });
       }
       const result = await runPlan({

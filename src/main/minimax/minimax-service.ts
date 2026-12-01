@@ -9,6 +9,7 @@
  */
 
 import { rewritePresentationCopy } from "./presentation-copy-rewriter.js";
+import { gatewayAttributionFields } from "../ai/product-attribution.js";
 import { isReplayDataMissing } from "../infrastructure/replay-data-error.js";
 import { rewriteItineraryCopy } from "./itinerary-copy-rewriter.js";
 import { generateItineraryDayTitles as generateItineraryDayTitlesOperation } from "./itinerary-day-title-generator.js";
@@ -111,11 +112,18 @@ export class MiniMaxService {
   /** 为确定性投影的行程逐日生成天标题候选；采纳与否由调用方本地校验。 */
   async generateItineraryDayTitles(
     requests: ItineraryDayTitleRequest[],
-    usage?: { localProductId: string; onEvent?: (event: AiUsageEvent) => void },
+    usage?: { localProductId: string; productName?: string; onEvent?: (event: AiUsageEvent) => void },
   ): Promise<Array<{ day: number; title: string }>> {
     if (!this.config.apiKey) throw new MiniMaxServiceError("provider_not_configured", "尚未配置 AI API Key。");
     const startedAt = Date.now();
-    const extraParams = isDeepSeek(this.config) ? {} : { thinking: { type: "disabled" } };
+    const extraParams = {
+      ...(isDeepSeek(this.config) ? {} : { thinking: { type: "disabled" } }),
+      ...gatewayAttributionFields(this.config.provider, {
+        ...(usage?.localProductId ? { productId: usage.localProductId } : {}),
+        ...(usage?.productName ? { productName: usage.productName } : {}),
+        source: "planning",
+      }),
+    };
     try {
       logAIPrompt({ entry: "MiniMax.generateItineraryDayTitles", provider: this.config.provider ?? "minimax", model: this.config.model,
         messages: [{ role: "user", content: JSON.stringify(requests) }] });
@@ -130,7 +138,7 @@ export class MiniMaxService {
     }
   }
 
-  async generateDailyRouteStructure(request: Parameters<typeof runDailyRouteStructure>[2], usage?: { localProductId: string; onEvent?: (event: AiUsageEvent) => void }) {
+  async generateDailyRouteStructure(request: Parameters<typeof runDailyRouteStructure>[2], usage?: { localProductId: string; productName?: string; onEvent?: (event: AiUsageEvent) => void }) {
     if (!this.config.apiKey) throw new MiniMaxServiceError("provider_not_configured", "尚未配置 AI API Key。");
     return runDailyRouteStructure(this.config, this.client(replyTimeout()), request, usage);
   }
@@ -327,20 +335,20 @@ export class MiniMaxService {
   }
 
   async diagnoseAutomationFailure(input: AdvisorRequest & {
-    usage?: { localProductId: string; stage?: string; onEvent?: (event: AiUsageEvent) => void };
+    usage?: { localProductId: string; productName?: string; stage?: string; onEvent?: (event: AiUsageEvent) => void };
   }): Promise<AdvisorOutcome> {
     return diagnoseAutomationFailureOperation(this.config, input);
   }
 
   async disambiguateOption(input: DisambiguateRequest & {
-    usage?: { localProductId: string; stage?: string; onEvent?: (event: AiUsageEvent) => void };
+    usage?: { localProductId: string; productName?: string; stage?: string; onEvent?: (event: AiUsageEvent) => void };
   }): Promise<DisambiguateOutcome> {
     return disambiguateOptionOperation(this.config, input);
   }
 
   async regenerateSubtitle(input: {
     product: Record<string, unknown>;
-    usage?: { localProductId: string; onEvent?: (event: AiUsageEvent) => void };
+    usage?: { localProductId: string; productName?: string; onEvent?: (event: AiUsageEvent) => void };
     signal?: AbortSignal;
   }): Promise<string> {
     return regenerateSubtitleOperation(this.config, input);

@@ -12,6 +12,7 @@ import { documentRouteIdea } from './document-route-idea.js';
 import { applyLodgingDecision, chooseDocumentLodging, documentItineraryProblem, DOCUMENT_ITINERARY_RULES, DOCUMENT_ITINERARY_SCHEMA, normaliseDocumentItinerary, pendingLodging, renderDocumentItinerary } from './document-itinerary.js';
 import { lodgingConflict, lodgingAnswer } from './document-lodging-conflict.js';
 import { planningTransportOptions, normaliseTransportError } from './adapters/openai-compatible-transport.js';
+import { gatewayAttributionFields } from '../ai/product-attribution.js';
 
 export async function extractProductDocument(name: string, bytes: Uint8Array): Promise<DocumentExtraction> {
   if (bytes.byteLength > 10 * 1024 * 1024 || bytes.byteLength === 0) throw new Error('文件为空或超过 10 MB。');
@@ -79,7 +80,7 @@ export async function discussProductDocument(deps: Deps, input: DocumentChatRequ
           { role: 'user', content: JSON.stringify({ documentText: input.documentText, currentBrief: input.brief, instruction: '针对当前问题，在 serviceQuotes 中逐条原样引用服务标准之后的完整原文行，最多五行；不可改写、拼接或推断。服务始终待确认。住宿二选一由你按可住宿行政城市直接选择，不要追问。reply 请选择一句中性提问：请确认路线和服务。请确认餐食安排。请确认门票和补费。请确认交通和接送服务。请确认保险服务。请确认赠送及儿童服务。' }) },
           ...input.messages.map(message => ({ role: message.role, content: message.content })),
           ...(issue ? [{ role: 'user' as const, content: `上次输出未通过校验（${issue}）。请重新完整输出，itinerary 覆盖每一天，名称逐字取自文档；不明确的信息不要猜测。` }] : [])],
-        tools: [tool], tool_choice: { type: 'function', function: { name: 'submit_brief' } }, ...planningTransportOptions(settings.aiProvider).extraParams,
+        tools: [tool], tool_choice: { type: 'function', function: { name: 'submit_brief' } }, ...planningTransportOptions(settings.aiProvider).extraParams, ...gatewayAttributionFields(settings.aiProvider, { source: 'document-chat' }),
       } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming);
       const call = response.choices[0]?.message.tool_calls?.find(item => 'function' in item && item.function.name === 'submit_brief');
       if (!call || !('function' in call)) { issue = '缺少结构化结果'; continue; }

@@ -10,6 +10,7 @@ import type {
 import { PRODUCT_FORM_LABELS } from "../../shared/product-form.js";
 import { sanitiseUserIdeaForAi } from "./vbk-copy-policy.js";
 import { planningTransportOptions } from "./adapters/openai-compatible-adapter.js";
+import { gatewayAttributionFields } from "../ai/product-attribution.js";
 import { normaliseTransportError } from "./adapters/openai-compatible-transport.js";
 import { ideaConstraintDifference } from "./product-idea-constraint-guard.js";
 
@@ -96,6 +97,7 @@ export async function optimizeProductIdea(
         tools: [optimizerTool],
         tool_choice: { type: "function", function: { name: optimizerTool.function.name } },
         ...transport.extraParams,
+        ...gatewayAttributionFields(settings.aiProvider, { source: "idea-optimize" }),
       } as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming, { signal: controller.signal });
       const tool = response.choices[0]?.message?.tool_calls?.find((item) =>
         "function" in item && item.function.name === optimizerTool.function.name);

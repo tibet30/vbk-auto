@@ -5,6 +5,7 @@ import type { AiUsageEvent } from "../../shared/contracts.js";
 import { isReplayDataMissing } from "../infrastructure/replay-data-error.js";
 import { logAIPrompt } from "../ai/prompt-log.js";
 import { emitMiniMaxUsage, isDeepSeek, miniMaxProviderError, type MiniMaxConfig } from "./minimax-runtime.js";
+import { gatewayAttributionFields } from "../ai/product-attribution.js";
 
 const resultSchema = z.object({
   days: z.array(z.object({
@@ -89,10 +90,17 @@ export async function runDailyRouteStructure(
   config: MiniMaxConfig,
   client: OpenAI,
   request: DailyRouteStructureRequest,
-  usage?: { localProductId: string; onEvent?: (event: AiUsageEvent) => void },
+  usage?: { localProductId: string; productName?: string; onEvent?: (event: AiUsageEvent) => void },
 ) {
   const startedAt = Date.now();
-  const extraParams = isDeepSeek(config) ? {} : { thinking: { type: "disabled" } };
+  const extraParams = {
+    ...(isDeepSeek(config) ? {} : { thinking: { type: "disabled" } }),
+    ...gatewayAttributionFields(config.provider, {
+      ...(usage?.localProductId ? { productId: usage.localProductId } : {}),
+      ...(usage?.productName ? { productName: usage.productName } : {}),
+      source: "planning",
+    }),
+  };
   try {
     logAIPrompt({ entry: "MiniMax.generateDailyRouteStructure", provider: config.provider ?? "minimax", model: config.model,
       messages: [{ role: "user", content: JSON.stringify(request) }] });

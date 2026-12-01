@@ -108,7 +108,7 @@ function poiIdsByDay(product: Json): Map<number, Set<number>> {
 }
 
 function stripPoi(spot: Json): void {
-  for (const key of ['poiName', 'poiId', 'province', 'city', 'district', 'latitude', 'longitude']) delete spot[key];
+  for (const key of ['poiName', 'poiId', 'province', 'city', 'district', 'country', 'latitude', 'longitude']) delete spot[key];
 }
 
 function positiveInteger(value: unknown): number | null {

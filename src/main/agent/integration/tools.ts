@@ -200,6 +200,7 @@ export function createAgentBusinessTools(deps: AgentBusinessDependencies): Agent
           province: cleanText(candidate.province) || null,
           city: cleanText(candidate.city) || null,
           district: cleanText(candidate.district) || null,
+          ...(cleanText(candidate.country) ? { country: cleanText(candidate.country) } : {}),
           latitude: typeof candidate.latitude === "number" ? candidate.latitude : null,
           longitude: typeof candidate.longitude === "number" ? candidate.longitude : null,
         };

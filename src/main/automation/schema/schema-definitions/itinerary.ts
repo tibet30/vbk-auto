@@ -25,6 +25,8 @@ export const itineraryDaySchema = z.object({
     province: z.string().nullable().optional(),
     city: z.string().nullable().optional(),
     district: z.string().nullable().optional(),
+    /** 境外景点没有省级节点，国家是地域核验的依据。 */
+    country: z.string().nullable().optional(),
     /** 绑定 POI 时平台返回的坐标；跨城景点的路线走廊核验据此回读。 */
     latitude: z.number().min(-90).max(90).nullable().optional(),
     longitude: z.number().min(-180).max(180).nullable().optional(),

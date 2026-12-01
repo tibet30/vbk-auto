@@ -3,6 +3,7 @@ import { logInfo, logWarn } from "../../../shared/log-timestamp.js";
 import { hasCompletePoi, requiresItineraryPoi } from "../../../shared/itinerary-activity-kind.js";
 import type { PoiSelectionReason } from "../../../shared/poi-research-outcome.js";
 import { isCompatiblePoiIdentity } from "../../../shared/poi-candidate-identity.js";
+import { isChinaCountryName } from "../../../shared/location-short-name.js";
 
 const DEFAULT_AVAILABILITY_TIMEOUT_MS = 16_000;
 
@@ -51,10 +52,10 @@ export async function queryPoi(args: {
     return { match: null, failed: true, suspended: false, reason: undefined };
   }
 }
-type PoiMatch = { poiName: string; poiId: number; province?: string; city?: string; district?: string; latitude?: number; longitude?: number;
+type PoiMatch = { poiName: string; poiId: number; province?: string; city?: string; district?: string; country?: string; latitude?: number; longitude?: number;
   adjudication?: { confidence: number; reasoning?: string } };
 
-function normalisePoiMatch(match: { poiName?: unknown; poiId?: unknown; province?: unknown; city?: unknown; district?: unknown; latitude?: unknown; longitude?: unknown;
+function normalisePoiMatch(match: { poiName?: unknown; poiId?: unknown; province?: unknown; city?: unknown; district?: unknown; country?: unknown; latitude?: unknown; longitude?: unknown;
   adjudication?: { confidence: number; reasoning?: string } } | null | undefined): PoiMatch | null {
   if (!match || typeof match !== "object") return null;
   const poiName = match.poiName;
@@ -66,6 +67,7 @@ function normalisePoiMatch(match: { poiName?: unknown; poiId?: unknown; province
     ...(hasText(match.province) ? { province: match.province.trim() } : {}),
     ...(hasText(match.city) ? { city: match.city.trim() } : {}),
     ...(hasText(match.district) ? { district: match.district.trim() } : {}),
+    ...(hasText(match.country) ? { country: match.country.trim() } : {}),
     ...(isFiniteNumber(match.latitude) && isFiniteNumber(match.longitude) ? { latitude: match.latitude, longitude: match.longitude } : {}),
     ...(match.adjudication && isFiniteNumber(match.adjudication.confidence) ? { adjudication: match.adjudication } : {}),
   };
@@ -81,6 +83,7 @@ export function applyPoiMatch(spot: Record<string, unknown>, match: PoiMatch): v
   if (match.province) spot.province = match.province;
   if (match.city) spot.city = match.city;
   if (match.district) spot.district = match.district;
+  if (match.country) spot.country = match.country;
   if (match.latitude !== undefined && match.longitude !== undefined) {
     spot.latitude = match.latitude;
     spot.longitude = match.longitude;
@@ -139,10 +142,13 @@ export async function backfillItineraryPoiCoordinates(runtime: OrchestratorRunti
   itinerary: any[], timeoutMs = DEFAULT_AVAILABILITY_TIMEOUT_MS): Promise<boolean> {
   if (!runtime.getPoiCoordinates) return false;
   let changed = false;
-  const cache = new Map<number, { latitude: number; longitude: number } | undefined>();
+  const cache = new Map<number, { latitude: number; longitude: number; country?: string } | undefined>();
   for (const spot of itinerary.flatMap((day) => Array.isArray(day?.spots) ? day.spots : [])) {
     if (!spot || typeof spot !== "object" || !hasCompletePoi(spot) || !requiresItineraryPoi(spot)) continue;
-    if (isFiniteNumber(spot.latitude) && isFiniteNumber(spot.longitude)) continue;
+    // 旧绑定只缺国家时同样回查：境外景点没有省级节点，复核要靠国家判断地域。
+    const hasPoint = isFiniteNumber(spot.latitude) && isFiniteNumber(spot.longitude);
+    const needsCountry = !hasText(spot.country) && !hasText(spot.province);
+    if (hasPoint && !needsCountry) continue;
     // 身份已不符的旧绑定会在复核中清除，不必为它取坐标。
     if (!isCompatiblePoiIdentity(String(spot.name ?? ""), String(spot.poiName))) continue;
     const poiId = Number(spot.poiId);
@@ -158,7 +164,10 @@ export async function backfillItineraryPoiCoordinates(runtime: OrchestratorRunti
       }
     }
     const point = cache.get(poiId);
-    if (point) { spot.latitude = point.latitude; spot.longitude = point.longitude; changed = true; }
+    if (!point) continue;
+    if (!hasPoint) { spot.latitude = point.latitude; spot.longitude = point.longitude; changed = true; }
+    // 平台父链里的中国节点不写入：国内景点靠省市判定，写了反而让国内与境外分支混淆。
+    if (needsCountry && point.country && !isChinaCountryName(point.country)) { spot.country = point.country; changed = true; }
   }
   return changed;
 }

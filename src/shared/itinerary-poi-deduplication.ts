@@ -96,7 +96,7 @@ function spotIdentity(spot: Json): Omit<SeenSpot, "index"> {
 }
 
 function mergeMissingPoiMetadata(target: Json, source: Json): void {
-  for (const key of ["poiName", "poiId", "province", "city", "district", "description"] as const) {
+  for (const key of ["poiName", "poiId", "province", "city", "district", "country", "description"] as const) {
     if (isMissing(target[key]) && !isMissing(source[key])) target[key] = source[key];
   }
 }

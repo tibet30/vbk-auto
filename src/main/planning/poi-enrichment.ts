@@ -312,6 +312,7 @@ function clearPoiBinding(spot: Record<string, unknown>): void {
   delete spot.province;
   delete spot.city;
   delete spot.district;
+  delete spot.country;
   delete spot.latitude;
   delete spot.longitude;
 }

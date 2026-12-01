@@ -153,7 +153,7 @@ export class DbOrchestratorRuntime implements OrchestratorRuntime {
     const detail = await (this.runVbkPageExclusive && !this.resourceQueries?.poi ? this.runVbkPageExclusive(query) : query());
     const row = detail.candidates.find(candidate => candidate.poiId === poiId);
     return typeof row?.latitude === "number" && typeof row.longitude === "number"
-      ? { latitude: row.latitude, longitude: row.longitude } : undefined;
+      ? { latitude: row.latitude, longitude: row.longitude, ...(row.country ? { country: row.country } : {}) } : undefined;
   }
 
   async getPoiAvailabilities(poiIds: readonly number[]) {

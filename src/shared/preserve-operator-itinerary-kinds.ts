@@ -98,7 +98,7 @@ function applyLegacyNonPoi(spot: Json): boolean {
 function clearPoiBinding(spot: Json): void {
   spot.poiId = null;
   spot.poiName = null;
-  for (const field of ["poiData", "poiType", "ticketType", "images", "latitude", "longitude"] as const) {
+  for (const field of ["poiData", "poiType", "ticketType", "images", "country", "latitude", "longitude"] as const) {
     delete spot[field];
   }
 }

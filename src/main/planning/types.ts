@@ -78,7 +78,7 @@ export interface OrchestratorRuntime {
   /** 以受控并发批量核验一组 POI 的营业状态。 */
   getPoiAvailabilities?(poiIds: readonly number[]): Promise<Map<number, { status: "available" | "suspended" }>>;
   /** 按官方名只读查询并取回指定 poiId 的平台坐标；名称查不回同一 ID 时返回 undefined。 */
-  getPoiCoordinates?(poiName: string, poiId: number): Promise<{ latitude: number; longitude: number } | undefined>;
+  getPoiCoordinates?(poiName: string, poiId: number): Promise<{ latitude: number; longitude: number; country?: string } | undefined>;
   /** 读取当前已存在的 research tasks（label+type）。 */
   loadExistingResearchTasks(localProductId: string): Promise<Array<Pick<ResearchTaskProposal, "label" | "type">>>;
   /** 写入一个产品的模块（指定固定路径）。 */

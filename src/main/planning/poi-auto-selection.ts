@@ -21,6 +21,7 @@ export interface PoiAutoSelectionMatch {
   province?: string;
   city?: string;
   district?: string;
+  country?: string;
   latitude?: number;
   longitude?: number;
   /** 规则无法证明地点、由 AI 在硬门内裁决：写回时留下裁决凭证。 */
@@ -130,6 +131,7 @@ export async function resolvePlanningPoiAutoSelection(args: {
       ...(candidate.province?.trim() ? { province: candidate.province.trim() } : {}),
       ...(candidate.city?.trim() ? { city: candidate.city.trim() } : {}),
       ...(candidate.district?.trim() ? { district: candidate.district.trim() } : {}),
+      ...(candidate.country?.trim() ? { country: candidate.country.trim() } : {}),
       ...(typeof candidate.latitude === "number" && typeof candidate.longitude === "number"
         ? { latitude: candidate.latitude, longitude: candidate.longitude } : {}),
       ...(adjudication ? { adjudication } : {}),

@@ -239,7 +239,7 @@ function applyVerifiedPoi(spot: JsonRecord, verified: JsonRecord): boolean {
   if (hasVerifiedPoi(spot) && (spot.poiId !== verified.poiId || spot.poiName !== verified.poiName)) return false;
   spot.poiName = verified.poiName;
   spot.poiId = verified.poiId;
-  for (const field of ["province", "city", "district"] as const) {
+  for (const field of ["province", "city", "district", "country"] as const) {
     if (spot[field] === undefined && verified[field] !== undefined) spot[field] = verified[field];
   }
   return true;

@@ -4,6 +4,9 @@ import test from "node:test";
 import { poiDisplayName } from "../../src/shared/poi-display-name.js";
 import { buildPoiSuggestDetailResult } from "../../src/main/infrastructure/poi-suggest-detail.js";
 import { parsePoiSuggestPayload } from "../../src/main/infrastructure/poi-suggest/parse.js";
+import { hasDefinitePoiLocationConflict } from "../../src/main/planning/poi-location-conflict.js";
+import { applyPoiMatch, backfillItineraryPoiCoordinates } from "../../src/main/planning/poi-enrichment/query.js";
+import { normaliseItinerary } from "../../src/main/data/product-normalize/itinerary.js";
 import { isPlanningPoiCandidateInContext, resolvePlanningPoiAutoSelection, type PoiAutoDisambiguator } from "../../src/main/planning/poi-auto-selection.js";
 
 const peterhof = {
@@ -176,4 +179,59 @@ test("距离硬门：解析候选保留平台坐标", () => {
   const [petersburg] = candidates([{ ...withCoords(kazanPetersburg, 59.9343, 30.3244) }]);
   assert.equal(petersburg!.latitude, 59.9343);
   assert.equal(petersburg!.longitude, 30.3244);
+});
+
+const saved = (extra: Record<string, unknown>) => ({ name: "彼得霍夫宫", kind: "attraction", poiId: 80645, poiName: "彼得霍夫宫", city: "圣彼得堡", district: "圣彼得堡",
+  latitude: 59.8863, longitude: 29.9086, ...extra });
+const recheck = (spot: Record<string, unknown>, product: Record<string, unknown>, ctx: Record<string, unknown>, keyword: string) =>
+  hasDefinitePoiLocationConflict({ ...spot, index: 0, selectable: true, textFields: [] } as never, ctx as never, product, keyword);
+
+test("绑定时把国家一并存进景点，回读后复核不会把正确的境外绑定当成冲突", () => {
+  const spot: Record<string, unknown> = { name: "彼得霍夫宫", kind: "attraction", poiId: null, poiName: null };
+  applyPoiMatch(spot, { poiName: "彼得霍夫宫", poiId: 80645, city: "圣彼得堡", district: "圣彼得堡", country: "俄罗斯", latitude: 59.8863, longitude: 29.9086 } as never);
+  assert.equal(spot.country, "俄罗斯");
+  assert.equal(recheck(spot, russiaProduct, russiaContext(2, "彼得霍夫宫"), "彼得霍夫宫"), false);
+});
+
+test("复核：同国但离当天已绑定景点数百公里的境外绑定仍判冲突", () => {
+  const moscow = saved({ name: "喀山大教堂", poiId: 144218110, poiName: "喀山大教堂", city: "莫斯科", district: "莫斯科", country: "俄罗斯", latitude: 55.7554, longitude: 37.6192 });
+  assert.equal(recheck(moscow, boundProduct, russiaContext(4, "喀山大教堂"), "喀山大教堂"), true);
+});
+
+test("复核：外国景点绑定在俄罗斯产品里判冲突", () => {
+  const minsk = saved({ name: "圣灵大教堂", poiId: 18695937, poiName: "圣灵大教堂", city: "明斯克", country: "白俄罗斯" });
+  assert.equal(recheck(minsk, russiaProduct, russiaContext(4, "圣灵大教堂"), "圣灵大教堂"), true);
+});
+
+test("存储规范化保留 country，国内景点不带这个字段", () => {
+  const out = normaliseItinerary([{ day: 1, title: "x", spots: [saved({ country: "俄罗斯" }), { name: "晋祠", kind: "attraction", poiId: 1, poiName: "晋祠", province: "山西", city: "太原" }] }] as never) as Array<{ spots: Array<Record<string, unknown>> }>;
+  assert.equal(out[0]!.spots[0]!.country, "俄罗斯");
+  assert.equal("country" in out[0]!.spots[1]!, false);
+});
+
+test("国内已绑定景点复核行为不变：同省同城不冲突", () => {
+  const shanxi = { basicInfo: { destinationCity: "太原", province: "山西", meetingCity: "太原" }, itinerary: [{ day: 1, title: "太原-晋祠", spots: [] }] };
+  const jinci = { name: "晋祠", kind: "attraction", poiId: 1, poiName: "晋祠", province: "山西", city: "太原", district: "晋源区" };
+  assert.equal(recheck(jinci, shanxi, { destinationCity: "太原", province: "山西", itineraryDay: 1, spotName: "晋祠" }, "晋祠"), false);
+});
+
+test("旧数据补齐：已有坐标但缺国家的境外绑定，复核前回查补上国家；国内景点不受影响", async () => {
+  const peterhofOld = { name: "彼得霍夫宫", kind: "attraction", poiId: 80645, poiName: "彼得霍夫宫", city: "圣彼得堡", latitude: 59.8863, longitude: 29.9086 };
+  const jinci = { name: "晋祠", kind: "attraction", poiId: 1, poiName: "晋祠", province: "山西", city: "太原", latitude: 37.7, longitude: 112.4 };
+  const calls: number[] = [];
+  const runtime = { getPoiCoordinates: async (_name: string, poiId: number) => {
+    calls.push(poiId);
+    return poiId === 80645 ? { latitude: 59.8863, longitude: 29.9086, country: "俄罗斯" } : { latitude: 37.7, longitude: 112.4, country: "中国" };
+  } };
+  const changed = await backfillItineraryPoiCoordinates(runtime as never, "ru", [{ day: 2, spots: [peterhofOld, jinci] }]);
+  assert.equal(changed, true);
+  assert.equal((peterhofOld as Record<string, unknown>).country, "俄罗斯");
+  assert.equal("country" in jinci, false);
+});
+
+test("旧数据补齐：回查不到同一 POI 或没有国家时保持原样", async () => {
+  const spot = { name: "彼得霍夫宫", kind: "attraction", poiId: 80645, poiName: "彼得霍夫宫", city: "圣彼得堡", latitude: 59.8, longitude: 29.9 };
+  const runtime = { getPoiCoordinates: async () => undefined };
+  assert.equal(await backfillItineraryPoiCoordinates(runtime as never, "ru", [{ day: 2, spots: [spot] }]), false);
+  assert.equal("country" in spot, false);
 });

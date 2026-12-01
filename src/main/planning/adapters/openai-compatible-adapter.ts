@@ -33,6 +33,7 @@ import {
   normaliseTransportError,
   planningTransportOptions,
 } from "./openai-compatible-transport.js";
+import { completeWithLengthRetry } from "./length-retry.js";
 import { composePlanningSystemPrompt, composePlanningUserMessage } from "./planning-prompt.js";
 
 /**
@@ -118,23 +119,24 @@ export class OpenAICompatiblePlannerAdapter implements Planner {
           messages,
           ...(level > 0 ? { attempt: level } : {}),
         });
-        return this.createCompletion({
+        const budget = stage === "itinerary"
+          ? Math.min(16_384, Math.max(4096, request.context.skeleton.days * 1024))
+          : 4096;
+        return completeWithLengthRetry(budget, stage, (tokens) => this.createCompletion({
           model: this.config.model,
           messages: messages as OpenAI.Chat.ChatCompletionMessageParam[],
           temperature: 0.1,
-          max_completion_tokens: stage === "itinerary"
-            ? Math.min(16_384, Math.max(4096, request.context.skeleton.days * 1024))
-            : 4096,
+          max_completion_tokens: tokens,
           tools: [toolSchema],
           tool_choice: { type: "function", function: { name: toolSchema.function.name } },
           ...(this.config.extraParams ?? {}),
-        }, { source: "planning.generateStage", stage });
+        }, { source: "planning.generateStage", stage }));
       },
     });
 
     const message = response.choices[0]?.message;
     if (response.choices[0]?.finish_reason === "length") {
-      throw new PlannerError("invalid_model_output", "规划响应达到输出长度限制，结构化行程被截断，未写入。请精简每日描述后重试。");
+      throw new PlannerError("invalid_model_output", "规划响应达到输出长度限制（模型思考也计入），已自动扩大预算重试仍被截断，未写入。请稍后重试，反复出现时到设置里切换模型。");
     }
     if (!message) throw new PlannerError("empty_model_output", "模型未返回任何内容。");
     const toolCall = (message.tool_calls ?? []).find(

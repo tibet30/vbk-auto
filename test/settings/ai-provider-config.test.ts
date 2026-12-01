@@ -57,6 +57,7 @@ test("提供商预设可按值稳定查找", () => {
     "MiniMax-M3",
     "MiniMax-M3.1-Flash",
   ]);
+  assert.equal(aiProviderProfile("minimax").defaultModel, "MiniMax-M3.1-Flash");
   assert.equal(aiProviderProfile("deepseek").defaultModel, "deepseek-v4-flash");
   assert.deepEqual(aiProviderProfile("deepseek").modelOptions?.map((option) => option.value), [
     "deepseek-v4-flash",

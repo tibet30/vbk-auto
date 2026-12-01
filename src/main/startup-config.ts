@@ -27,8 +27,8 @@ export const isDev = !app.isPackaged;
  */
 export const debuggingPort = String(9300 + Math.floor(Math.random() * 600));
 
-/** MiniMax 默认 model：环境变量优先，否则用产品默认的「MiniMax-M3」。 */
-export const defaultMiniMaxModel = process.env.MINIMAX_MODEL?.trim() || "MiniMax-M3";
+/** MiniMax 默认 model：环境变量优先，否则用产品默认的「MiniMax-M3.1-Flash」。 */
+export const defaultMiniMaxModel = process.env.MINIMAX_MODEL?.trim() || "MiniMax-M3.1-Flash";
 
 /** 仅 dev 模式下输出 POI 手动操作的诊断日志。 */
 export function logPoiManualIpc(event: string, context: Record<string, unknown>): void {

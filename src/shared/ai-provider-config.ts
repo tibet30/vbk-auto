@@ -29,7 +29,7 @@ export const AI_PROVIDER_PROFILES: readonly AiProviderProfile[] = [
     label: "MiniMax",
     shortLabel: "MiniMax",
     defaultBaseUrl: "https://www.atdtour.com/api/ai/gateway/v1",
-    defaultModel: "MiniMax-M3",
+    defaultModel: "MiniMax-M3.1-Flash",
     modelOptions: [
       { value: "MiniMax-M3", label: "MiniMax M3" },
       { value: "MiniMax-M3.1-Flash", label: "MiniMax M3.1 Flash" },

@@ -8,6 +8,7 @@ import { clearVbkViewStorage, collectVbkCookies, setVbkCookieOn } from "./vbk-br
 import { createVbkRequestPage } from "./vbk-request-page.js";
 import { vbkEntryUrl } from "./vbk-navigation.js";
 import { fetchCurrentUserInfo } from "./current-user.js";
+import { standardChromeUserAgent } from "./vbk-user-agent.js";
 
 const allowedHosts = new Set(["vbooking.ctrip.com", "ctrip.com", "www.ctrip.com"]);
 
@@ -41,6 +42,7 @@ export class VbkBrowserViewManager {
 
   createView(partition: string): WebContentsView {
     const view = new WebContentsView({ webPreferences: { partition, focusOnNavigation: false } });
+    view.webContents.setUserAgent(standardChromeUserAgent(view.webContents.getUserAgent()));
     try { view.webContents.setWebRTCIPHandlingPolicy("disable_non_proxied_udp"); } catch { /* old Electron */ }
     this.installNavigationHooks(view);
     return view;

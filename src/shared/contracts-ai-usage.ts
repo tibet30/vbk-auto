@@ -45,6 +45,7 @@ export interface AiUsageTotals {
   inputTokens: number | null;
   outputTokens: number | null;
   totalTokens: number | null;
+  /** 仅成功（status=ok）调用参与 Token 汇总；任一成功调用缺 Token、或全部调用失败时为 true。 */
   tokensIncomplete: boolean;
   estimatedCostCny: number | null;
 }

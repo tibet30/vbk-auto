@@ -1,6 +1,7 @@
 /**
  * 产品级 AI usage 事件合并与聚合。
  * Token 与 estimatedCostCny 均可由事件本地合计；
+ * 失败（status=error）调用拿不到响应 usage，不参与 Token/费用汇总，也不判定完整性；
  * 仅当事件侧算不出费用时，才保留既有 lifetime / latestRun 上的 Tibet 回写值。
  */
 
@@ -32,9 +33,13 @@ function sumTokens(events: readonly AiUsageEvent[]): AiUsageTotals {
   let output = 0;
   let total = 0;
   let cost: number | null = null;
+  let eligible = 0;
 
   for (const event of events) {
     totals.durationMs += Math.max(0, event.durationMs || 0);
+    // 失败调用拿不到响应 usage：不参与 Token/费用汇总，也不污染完整性判定
+    if (event.status === "error") continue;
+    eligible += 1;
     if (event.inputTokens === null || event.outputTokens === null || event.totalTokens === null) {
       incomplete = true;
     } else {
@@ -54,6 +59,9 @@ function sumTokens(events: readonly AiUsageEvent[]): AiUsageTotals {
       cost = (cost ?? 0) + eventCost;
     }
   }
+
+  // 只有失败调用时没有任何成功用量可汇总，仍按“未返回”展示
+  if (events.length > 0 && eligible === 0) incomplete = true;
 
   if (incomplete) {
     totals.inputTokens = null;

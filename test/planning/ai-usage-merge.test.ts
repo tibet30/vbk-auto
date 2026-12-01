@@ -110,7 +110,7 @@ test("appendAiUsage 为历史 MiniMax 事件补算缺失费用", () => {
   assert.equal(next.byStage.find((row) => row.stage === "agent")?.totals.estimatedCostCny, 0.378);
 });
 
-test("appendAiUsage 任一 Token 缺失则 tokensIncomplete", () => {
+test("appendAiUsage 成功调用任一 Token 缺失则 tokensIncomplete", () => {
   const next = appendAiUsage(undefined, [
     event({ id: "a", inputTokens: 10, outputTokens: 5, totalTokens: 15 }),
     event({ id: "b", inputTokens: null, outputTokens: null, totalTokens: null }),
@@ -119,6 +119,41 @@ test("appendAiUsage 任一 Token 缺失则 tokensIncomplete", () => {
   assert.equal(next.lifetime.inputTokens, null);
   assert.equal(next.lifetime.outputTokens, null);
   assert.equal(next.lifetime.totalTokens, null);
+});
+
+test("appendAiUsage 失败调用不计入 Token/费用，也不标记 tokensIncomplete", () => {
+  const next = appendAiUsage(undefined, [
+    event({ id: "a", inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostCny: 0.5 }),
+    event({ id: "b", status: "error", errorCode: "provider_error", estimatedCostCny: 9, durationMs: 500 }),
+  ]);
+  assert.equal(next.lifetime.tokensIncomplete, false);
+  assert.equal(next.lifetime.inputTokens, 10);
+  assert.equal(next.lifetime.outputTokens, 5);
+  assert.equal(next.lifetime.totalTokens, 15);
+  assert.equal(next.lifetime.estimatedCostCny, 0.5);
+  assert.equal(next.lifetime.calls, 2);
+  assert.equal(next.lifetime.durationMs, 1500);
+});
+
+test("appendAiUsage 失败调用即使带 Token 也不计入成功汇总", () => {
+  const next = appendAiUsage(undefined, [
+    event({ id: "a", inputTokens: 10, outputTokens: 5, totalTokens: 15, estimatedCostCny: 0.5 }),
+    event({ id: "b", status: "error", errorCode: "provider_error", inputTokens: 100, outputTokens: 100, totalTokens: 200, estimatedCostCny: 9 }),
+  ]);
+  assert.equal(next.lifetime.tokensIncomplete, false);
+  assert.equal(next.lifetime.totalTokens, 15);
+  assert.equal(next.lifetime.estimatedCostCny, 0.5);
+});
+
+test("appendAiUsage 全部调用失败时 tokensIncomplete", () => {
+  const next = appendAiUsage(undefined, [
+    event({ id: "a", status: "error", errorCode: "provider_error" }),
+  ]);
+  assert.equal(next.lifetime.tokensIncomplete, true);
+  assert.equal(next.lifetime.inputTokens, null);
+  assert.equal(next.lifetime.outputTokens, null);
+  assert.equal(next.lifetime.totalTokens, null);
+  assert.equal(next.lifetime.calls, 1);
 });
 
 test("appendAiUsage 超过 500 条丢最旧", () => {

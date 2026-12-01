@@ -1,6 +1,6 @@
-// 境外景点的地域范围判定：境外候选没有省级节点，按国家限定，同国多城时按当天行程写明的城市取舍。
+// 境外景点的地域硬门：境外候选没有省级节点，只核对平台给的国家是否就是产品目的地；同国多城与译名取舍交给 AI 裁决。
 import type { PoiSuggestCandidate } from "../../shared/contracts.js";
-import { countryShortName, isChinaCountryName } from "../../shared/location-short-name.js";
+import { isChinaCountryName } from "../../shared/location-short-name.js";
 
 type Scope = { destinationCity?: string; province?: string };
 
@@ -13,41 +13,22 @@ export function isOverseasCandidate(candidate: PoiSuggestCandidate): boolean {
   return Boolean(country) && !isChinaCountryName(country);
 }
 
-function productPlaceNames(product: Record<string, unknown>, context: Scope | undefined): string[] {
+function productPlaceNames(product: Record<string, unknown>, context?: Scope): string[] {
   const basic = isRecord(product.basicInfo) ? product.basicInfo : {};
   return [context?.destinationCity, context?.province, basic.destination, basic.destinationCity, basic.meetingCity, basic.province]
-    .map((value) => countryShortName(text(value))).filter((value) => value.length >= 2);
+    .map(text).filter((value) => value.length >= 2);
 }
 
-function placeMatches(candidatePlace: unknown, productPlace: string): boolean {
-  const place = countryShortName(text(candidatePlace));
-  // 必须整名相等：「白俄罗斯」包含「俄罗斯」，用子串判断会把邻国景点当成本国。
-  return place.length >= 2 && place === productPlace;
-}
-
-function dayText(day: Record<string, unknown>): string {
-  const spots = Array.isArray(day.spots) ? day.spots : [];
-  return [day.title, day.description, ...spots.map((spot) => (isRecord(spot) ? spot.name : spot))]
-    .filter((value): value is string => typeof value === "string").join("");
+/** 候选的国家、省或城市必须整名等于产品目的地写法之一；不做子串判断，白俄罗斯不算俄罗斯。 */
+export function overseasCountryAllowed(candidate: PoiSuggestCandidate, product: Record<string, unknown>, context?: Scope): boolean {
+  const places = productPlaceNames(product, context);
+  return [candidate.country, candidate.province, candidate.city].map(text).some((name) => name.length >= 2 && places.includes(name));
 }
 
 export function overseasCandidateMatchesContext(args: {
   candidate: PoiSuggestCandidate;
-  context: (Scope & { itineraryDay?: number }) | undefined;
+  context: Scope | undefined;
   product: Record<string, unknown>;
-  candidates?: PoiSuggestCandidate[];
 }): boolean {
-  const { candidate, context, product } = args;
-  const places = productPlaceNames(product, context);
-  const inProductPlace = places.some((place) => [candidate.country, candidate.province, candidate.city].some((name) => placeMatches(name, place)));
-  if (!inProductPlace) return false;
-  const days = Array.isArray(product.itinerary) ? product.itinerary.filter(isRecord) : [];
-  const day = days.find((item) => Number(item.day) === context?.itineraryDay);
-  if (!day) return true;
-  // 同国同名的景点分处不同城市（如圣彼得堡与莫斯科都有喀山大教堂）：当天行程写明了其中某些城市时，
-  // 只保留写明的城市；当天没写任何候选城市时不据此排除。
-  const route = text(dayText(day));
-  const sameCountry = (args.candidates ?? []).filter((item) => isOverseasCandidate(item) && text(item.country) === text(candidate.country));
-  const mentioned = new Set(sameCountry.map((item) => text(item.city)).filter((city) => city.length >= 2 && route.includes(city)));
-  return mentioned.size === 0 || mentioned.has(text(candidate.city));
+  return overseasCountryAllowed(args.candidate, args.product, args.context);
 }

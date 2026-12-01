@@ -16,6 +16,7 @@ import { ROUTE_CORRIDOR_RADIUS_KM } from "../../shared/route-corridor.js";
 import { logInfo, logWarn } from "../../shared/log-timestamp.js";
 import { isSelectableCandidate } from "./poi-uncertain-reason.js";
 import type { PoiAutoDisambiguator } from "./poi-auto-selection.js";
+import { isOverseasCandidate, overseasCountryAllowed } from "./overseas-poi-scope.js";
 
 type Json = Record<string, any>;
 type Candidate = PoiSuggestCandidate & { poiName: string; poiId: number };
@@ -81,13 +82,13 @@ export async function adjudicatePoiWithAi(args: {
 }
 
 /** 规则认可的候选在前；省份已知时补充同省身份兼容的候选。 */
-function candidatePool(args: { keyword: string; detail: PoiSuggestDetailResult; inRule(candidate: Candidate): boolean },
+function candidatePool(args: { keyword: string; product: Json; detail: PoiSuggestDetailResult; inRule(candidate: Candidate): boolean },
   province: string): Candidate[] {
   const selectable = args.detail.candidates.filter((item): item is Candidate => isSelectableCandidate(item));
   const approved = selectable.filter(item => args.inRule(item));
-  const extra = province ? selectable.filter(item => !approved.includes(item)
+  const extra = selectable.filter(item => !approved.includes(item)
     && isCompatiblePoiIdentity(args.keyword, item.poiName)
-    && toPlatformShortLocationName(item.province) === province) : [];
+    && (isOverseasCandidate(item) ? overseasCountryAllowed(item, args.product) : Boolean(province) && toPlatformShortLocationName(item.province) === province));
   const seen = new Set<number>();
   return [...approved, ...extra].filter(item => !seen.has(item.poiId) && Boolean(seen.add(item.poiId))).slice(0, MAX_CHOICES);
 }
@@ -97,7 +98,8 @@ function rejection(args: { keyword: string; product: Json; dayNumber: number; am
   const { candidate } = picked;
   if (!isCompatiblePoiIdentity(args.keyword, candidate.poiName)) return "identity";
   if (picked.inRule && !args.ambiguous) return confidence > 0.8 ? "" : "confidence";
-  if (!province || toPlatformShortLocationName(candidate.province) !== province) return "province";
+  if (isOverseasCandidate(candidate) ? !overseasCountryAllowed(candidate, args.product)
+    : !province || toPlatformShortLocationName(candidate.province) !== province) return "province";
   if (confidence < AI_ADJUDICATION_MIN_CONFIDENCE) return "confidence";
   if (picked.inRule) return "";
   if (picked.distanceKm !== undefined) return picked.distanceKm <= AI_ADJUDICATION_MAX_DISTANCE_KM ? "" : "distance";
@@ -139,13 +141,14 @@ function adjudicationContext(product: Json, keyword: string, dayNumber: number, 
         .map((spot: Json) => ({ day: Number(value.day), name: spot.name, poiName: spot.poiName,
           ...(spot.city ? { city: spot.city } : {}), ...(spot.district ? { district: spot.district } : {}) }))),
     province: province || null,
+    destination: basic.destination ?? null,
     destinationCity: basic.destinationCity ?? null,
     meetingCity: basic.meetingCity ?? null,
   };
 }
 
 function candidateLabel(candidate: Candidate, inRule: boolean, distanceKm: number | undefined): string {
-  const location = [candidate.province, candidate.city, candidate.district]
+  const location = [candidate.country, candidate.province, candidate.city, candidate.district]
     .filter((value): value is string => Boolean(value?.trim())).join("/");
   return [candidate.poiName, location || "地域未知",
     distanceKm === undefined ? "无可比对的已核验路线" : `距当日已核验路线约 ${Math.round(distanceKm)} km`,

@@ -207,7 +207,7 @@ function candidateMatchesContext(
   candidates?: PoiSuggestCandidate[],
 ): boolean {
   const scoped = context as PoiSuggestContext | undefined;
-  if (isOverseasCandidate(candidate)) return overseasCandidateMatchesContext({ candidate, context: scoped, product, candidates });
+  if (isOverseasCandidate(candidate)) return overseasCandidateMatchesContext({ candidate, context: scoped, product });
   const locations = routeLocationsForKeyword(product, scoped?.spotName || keyword, scoped?.itineraryDay);
   // 旧产品可能没有 diagnostics.routeLocations；但运营原文逐日路线里明确写出的
   // 城市仍是当前方案的地点证据。只在「当天唯一、景点是完整路线节点、候选城市

@@ -12,8 +12,7 @@ import { isCombinedPoiPlaceName, normalisePoiIdentityName } from "../../../share
 import { isKnownPoiNameAlias } from "../../../shared/poi-name-aliases.js";
 import { isCompatiblePoiIdentity } from "../../../shared/poi-candidate-identity.js";
 import { poiDisplayName } from "../../../shared/poi-display-name.js";
-import { isNearMissPoiName } from "../../../shared/poi-name-near-miss.js";
-import { countryShortName, isChinaCountryName } from "../../../shared/location-short-name.js";
+import { isChinaCountryName } from "../../../shared/location-short-name.js";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -76,7 +75,7 @@ export function pickBestPoi(
       // main-attraction request must never be satisfied by one of its pits,
       // halls, entrances, etc., merely because the name happens to contain it.
       return !isSubAttraction(rawName) && matchKeys.some((matchKey) => isConservativeContainmentMatch(matchKey, name, asRecord(item)));
-    }) ?? pickUniqueOverseasNearMiss(keyword, pool);
+    });
   };
   // Some VBK responses expose English/partial district metadata even though
   // the product context is Chinese. If the city-prefixed name has a unique
@@ -91,13 +90,6 @@ export function pickBestPoi(
   return { poiName, poiId };
 }
 
-/** 境外译名常差一字；只在境外候选里、近似候选唯一时才认，国内候选不放宽。 */
-function pickUniqueOverseasNearMiss(keyword: string, pool: unknown[]): unknown {
-  const near = pool.filter((item) => candidateLocationNames(asRecord(item)).country
-    && isNearMissPoiName(keyword, candidatePoiName(item)));
-  return new Set(near.map((item) => asRecord(item)?.poiId)).size === 1 ? near[0] : undefined;
-}
-
 function filterPoisByContext(pois: unknown[], context?: { destinationCity?: string; province?: string }): unknown[] {
   const destinationCity = normaliseLocationName(context?.destinationCity);
   const province = normaliseLocationName(context?.province);
@@ -109,7 +101,7 @@ function filterPoisByContext(pois: unknown[], context?: { destinationCity?: stri
     const candidateProvince = locations.province;
     // 境外景点没有 Province 层：国家就是产品目的地（国家名写在 destinationCity 或 province 里）。
     // 只对明确的非中国国家节点生效，国内候选继续走下面的省市判定。
-    if (locations.country && [destinationCity, province].some((name) => name && countryShortName(name).toLowerCase() === locations.country)) return true;
+    if (locations.country && [destinationCity, province].some((name) => name && name === locations.country)) return true;
     if (candidateCity && destinationCity && locationNamesMatch(candidateCity, destinationCity)) return true;
     if (candidateProvince && province && locationNamesMatch(candidateProvince, province)) return true;
     // 候选没有地域字段时保留原有行为；有地域字段且明确不匹配时剔除，
@@ -140,7 +132,7 @@ function candidateLocationNames(poi: Record<string, unknown> | null): { city: st
     if (districtName && isChineseLocation && districtType === "city") values.set("district.city", districtName);
     if (districtName && isChineseLocation && districtType === "province") values.set("district.province", districtName);
     if (districtName && isChineseLocation && districtType === "country" && !isChinaCountryName(record.districtName)) {
-      values.set("district.country", countryShortName(record.districtName).toLowerCase());
+      values.set("district.country", districtName);
     }
     for (const [key, child] of Object.entries(record)) {
       const normalised = normaliseLocationName(child);

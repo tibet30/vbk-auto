@@ -91,21 +91,6 @@ export function isChinaCountryName(value: unknown): boolean {
   return ["中国", "中华人民共和国", "china", "cn"].includes(name);
 }
 
-const COUNTRY_SHORT_NAMES: ReadonlyMap<string, string> = new Map([
-  ["大韩民国", "韩国"],
-  ["朝鲜民主主义人民共和国", "朝鲜"],
-  ["阿拉伯联合酋长国", "阿联酋"],
-]);
-
-/** 国家名归一：去掉联邦、共和国、王国等国体后缀；非国家名原样返回。 */
-export function countryShortName(value: unknown): string {
-  const input = typeof value === "string" ? value.trim() : "";
-  const mapped = COUNTRY_SHORT_NAMES.get(input);
-  if (mapped) return mapped;
-  const stripped = input.replace(/(?:联邦共和国|联邦|共和国|王国|合众国)$/u, "");
-  return stripped.length >= 2 ? stripped : input;
-}
-
 /** 识别明确的行政地名，供 spots/POI 合同把“路过城市/县域”与景点区分开。 */
 export function isAdministrativeLocationName(value: unknown): boolean {
   const input = typeof value === "string" ? value.trim() : "";

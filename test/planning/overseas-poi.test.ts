@@ -149,3 +149,31 @@ test("没有 AI 可用时境外译名不匹配也不猜，保持待核查", asyn
   const result = await select("圣以大教堂", 4, [bloodChurch, isaac]);
   assert.equal(result.status, "uncertain");
 });
+
+const withCoords = (poi: Record<string, unknown>, latitude: number, longitude: number) => ({ ...poi, latitude, longitude });
+const nevsky = { name: "涅瓦大街", kind: "attraction", poiId: 80652, poiName: "涅瓦大街", city: "圣彼得堡", latitude: 59.9343, longitude: 30.3351 };
+const boundProduct = {
+  ...russiaProduct,
+  itinerary: [{ day: 4, title: "圣彼得堡-涅瓦大街-喀山大教堂-住圣彼得堡", spots: [nevsky, { name: "喀山大教堂", kind: "attraction", poiId: null, poiName: null }] }],
+};
+
+test("距离硬门：当天已绑定景点附近的同国候选通过，数百公里外的同名候选被拒", () => {
+  const [moscow, petersburg] = candidates([withCoords(kazanMoscow, 55.7539, 37.6208), withCoords(kazanPetersburg, 59.9343, 30.3244)]);
+  const all = [moscow!, petersburg!];
+  const ctx = russiaContext(4, "喀山大教堂");
+  assert.equal(isPlanningPoiCandidateInContext(petersburg!, ctx, boundProduct, "喀山大教堂", all), true);
+  assert.equal(isPlanningPoiCandidateInContext(moscow!, ctx, boundProduct, "喀山大教堂", all), false);
+});
+
+test("距离硬门：当天没有已绑定景点或候选缺坐标时不据此排除，留给 AI 裁决", () => {
+  const [moscow] = candidates([withCoords(kazanMoscow, 55.7539, 37.6208)]);
+  const [noCoords] = candidates([kazanPetersburg]);
+  assert.equal(isPlanningPoiCandidateInContext(moscow!, russiaContext(4, "喀山大教堂"), russiaProduct, "喀山大教堂", [moscow!]), true);
+  assert.equal(isPlanningPoiCandidateInContext(noCoords!, russiaContext(4, "喀山大教堂"), boundProduct, "喀山大教堂", [noCoords!]), true);
+});
+
+test("距离硬门：解析候选保留平台坐标", () => {
+  const [petersburg] = candidates([{ ...withCoords(kazanPetersburg, 59.9343, 30.3244) }]);
+  assert.equal(petersburg!.latitude, 59.9343);
+  assert.equal(petersburg!.longitude, 30.3244);
+});

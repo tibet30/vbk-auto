@@ -34,6 +34,8 @@ export interface PoiSuggestCandidate {
   province?: string | null;
   city?: string | null;
   district?: string | null;
+  /** 平台行政父链里的国家节点；境外景点没有 Province 层，只能靠它限定地域。 */
+  country?: string | null;
   address?: string | null;
   /** 平台返回的 WGS 坐标；用于跨城景点的路线走廊核验。 */
   latitude?: number | null;

@@ -11,14 +11,15 @@ import type { PoiSuggestion } from "../../../shared/contracts.js";
 import { isCombinedPoiPlaceName, normalisePoiIdentityName } from "../../../shared/poi-name-identity.js";
 import { isKnownPoiNameAlias } from "../../../shared/poi-name-aliases.js";
 import { isCompatiblePoiIdentity } from "../../../shared/poi-candidate-identity.js";
+import { poiDisplayName } from "../../../shared/poi-display-name.js";
+import { countryShortName, isChinaCountryName } from "../../../shared/location-short-name.js";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
 function candidatePoiName(value: unknown): string {
-  const poi = asRecord(value);
-  return String(poi?.localName ?? poi?.poiName ?? poi?.name ?? "").trim();
+  return poiDisplayName(asRecord(value));
 }
 
 function positiveIntegerValue(value: unknown): number | undefined {
@@ -98,6 +99,9 @@ function filterPoisByContext(pois: unknown[], context?: { destinationCity?: stri
     const locations = candidateLocationNames(poi);
     const candidateCity = locations.city;
     const candidateProvince = locations.province;
+    // 境外景点没有 Province 层：国家就是产品目的地（国家名写在 destinationCity 或 province 里）。
+    // 只对明确的非中国国家节点生效，国内候选继续走下面的省市判定。
+    if (locations.country && [destinationCity, province].some((name) => name && countryShortName(name).toLowerCase() === locations.country)) return true;
     if (candidateCity && destinationCity && locationNamesMatch(candidateCity, destinationCity)) return true;
     if (candidateProvince && province && locationNamesMatch(candidateProvince, province)) return true;
     // 候选没有地域字段时保留原有行为；有地域字段且明确不匹配时剔除，
@@ -110,7 +114,7 @@ function hasLocationContext(context?: { destinationCity?: string; province?: str
   return Boolean(context?.destinationCity?.trim() || context?.province?.trim());
 }
 
-function candidateLocationNames(poi: Record<string, unknown> | null): { city: string; province: string } {
+function candidateLocationNames(poi: Record<string, unknown> | null): { city: string; province: string; country: string } {
   const values = new Map<string, string>();
   const visit = (value: unknown) => {
     if (Array.isArray(value)) {
@@ -127,6 +131,9 @@ function candidateLocationNames(poi: Record<string, unknown> | null): { city: st
     const isChineseLocation = /[\u3400-\u9fff]/.test(String(record.districtName ?? ""));
     if (districtName && isChineseLocation && districtType === "city") values.set("district.city", districtName);
     if (districtName && isChineseLocation && districtType === "province") values.set("district.province", districtName);
+    if (districtName && isChineseLocation && districtType === "country" && !isChinaCountryName(record.districtName)) {
+      values.set("district.country", countryShortName(record.districtName).toLowerCase());
+    }
     for (const [key, child] of Object.entries(record)) {
       const normalised = normaliseLocationName(child);
       if (typeof child === "string" && normalised && /[\u3400-\u9fff]/.test(child)
@@ -139,7 +146,7 @@ function candidateLocationNames(poi: Record<string, unknown> | null): { city: st
   visit(poi);
   const city = [...values.entries()].find(([key]) => /cityname|city$/.test(key))?.[1] ?? "";
   const province = [...values.entries()].find(([key]) => /provincename|province$/.test(key))?.[1] ?? "";
-  return { city, province };
+  return { city, province, country: values.get("district.country") ?? "" };
 }
 
 function stripDestinationPrefix(keyword: string, destinationCity?: string): string {

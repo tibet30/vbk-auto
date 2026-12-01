@@ -5,6 +5,7 @@ import type {
   PoiSuggestion,
 } from "../../shared/contracts.js";
 import { isChinaCountryName, isProvinceLevelCityName } from "../../shared/location-short-name.js";
+import { poiDisplayName } from "../../shared/poi-display-name.js";
 
 export interface PoiSuggestDetailResultWithRawPayload extends PoiSuggestDetailResult {
   rawPayload: unknown;
@@ -35,7 +36,7 @@ export function flattenPoiTextFields(value: unknown): PoiSuggestTextField[] {
 
 function toPoiSuggestCandidate(item: unknown, index: number): PoiSuggestCandidate {
   const poi = asRecord(item);
-  const poiName = stringValue(poi?.localName ?? poi?.poiName ?? poi?.name);
+  const poiName = stringValue(poiDisplayName(poi));
   const poiId = positiveIntegerValue(poi?.poiId) ?? null;
   const textFields = flattenPoiTextFields(item);
   const location = readDistrictLocation(poi);
@@ -46,6 +47,7 @@ function toPoiSuggestCandidate(item: unknown, index: number): PoiSuggestCandidat
     province: location.province,
     city: location.city,
     district: location.district,
+    country: location.country,
     address: stringValue(poi?.address),
     latitude: finiteNumber(poi?.latitude),
     longitude: finiteNumber(poi?.longitude),
@@ -78,6 +80,7 @@ function readDistrictLocation(poi: Record<string, unknown> | null) {
     province: explicitProvince ?? inferredProvince,
     city,
     district: stringValue(district?.districtName),
+    country: country ?? (currentType === "country" ? stringValue(district?.districtName) : null),
   };
 }
 

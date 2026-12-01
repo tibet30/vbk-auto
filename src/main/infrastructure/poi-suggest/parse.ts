@@ -10,6 +10,7 @@ import type { PoiSuggestDetailResultWithRawPayload } from "../poi-suggest-detail
 import { buildPoiSuggestDetailResult } from "../poi-suggest-detail.js";
 import type { PoiSuggestion } from "../../../shared/contracts.js";
 import { pickBestPoi } from "./match.js";
+import { poiDisplayName } from "../../../shared/poi-display-name.js";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
@@ -67,8 +68,7 @@ function hasLocationContext(context?: { destinationCity?: string; province?: str
 }
 
 function candidatePoiName(value: unknown): string {
-  const poi = asRecord(value);
-  // 部分 VBK 会话会把 poiName 本地化成英文，同时保留中文 localName。
-  // 规划关键词是中文，优先使用 localName；旧响应仍回退 poiName/name。
-  return String(poi?.localName ?? poi?.poiName ?? poi?.name ?? "").trim();
+  // 取含汉字的名字：国内会话里 poiName 偶尔是英文、localName 是中文；
+  // 境外景点相反，localName 是当地语言、中文名在 poiName。
+  return poiDisplayName(asRecord(value));
 }

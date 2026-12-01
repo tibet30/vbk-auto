@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { poiDisplayName } from "../../src/shared/poi-display-name.js";
+import { isNearMissPoiName } from "../../src/shared/poi-name-near-miss.js";
 import { countryShortName } from "../../src/shared/location-short-name.js";
 import { buildPoiSuggestDetailResult } from "../../src/main/infrastructure/poi-suggest-detail.js";
 import { parsePoiSuggestPayload } from "../../src/main/infrastructure/poi-suggest/parse.js";
@@ -102,4 +103,39 @@ test("国内产品行为不变：境外候选一律不通过，国内候选仍�
   const shanxi = { basicInfo: { destinationCity: "太原", province: "山西", meetingCity: "太原" }, itinerary: [{ day: 1, title: "太原-晋祠", spots: [{ name: "晋祠", kind: "attraction" }] }] };
   const [ru] = candidates([peterhof]);
   assert.equal(isPlanningPoiCandidateInContext(ru!, { destinationCity: "太原", province: "山西", itineraryDay: 1, spotName: "晋祠" }, shanxi, "晋祠", [ru!]), false);
+});
+
+const isaac = { poiId: 85180, poiName: "圣以撒大教堂", localName: "Исаакиевский собор",
+  district: { districtName: "圣彼得堡", districtType: "City", parents: [{ districtName: "俄罗斯", districtType: "Country" }] } };
+const bloodChurch = { poiId: 85179, poiName: "救世主滴血大教堂", localName: "Спас на Крови",
+  district: { districtName: "圣彼得堡", districtType: "City", parents: [{ districtName: "俄罗斯", districtType: "Country" }] } };
+const russiaCtx = { destinationCity: "俄罗斯", province: "俄罗斯联邦" };
+const parseBest = (keyword: string, list: unknown[], ctx: { destinationCity: string; province: string }) =>
+  parsePoiSuggestPayload(keyword, { ResponseStatus: { Ack: "Success" }, poiList: list }, 200, ctx).best;
+
+test("译名近似：整名只差一个字、前两字与尾部类型词相同才算同名", () => {
+  assert.equal(isNearMissPoiName("圣以大教堂", "圣以撒大教堂"), true);
+  assert.equal(isNearMissPoiName("圣以撒大教堂", "圣以大教堂"), true);
+  assert.equal(isNearMissPoiName("伊萨克大教堂", "伊撒克大教堂"), true);
+  assert.equal(isNearMissPoiName("圣以撒大教堂", "圣以撒大教堂"), false);
+  assert.equal(isNearMissPoiName("圣母大教堂", "圣母教堂"), false);
+  assert.equal(isNearMissPoiName("一号门", "二号门"), false);
+  assert.equal(isNearMissPoiName("喀山大教堂", "喀山主教座堂"), false);
+  assert.equal(isNearMissPoiName("救世主大教堂", "圣以撒大教堂"), false);
+  assert.equal(isNearMissPoiName("故宫", "故宫博"), false);
+});
+
+test("best 解析：境外译名差一个字也能命中唯一候选", () => {
+  assert.equal(parseBest("圣以大教堂", [bloodChurch, isaac, kazanMoscow], russiaCtx)?.poiId, 85180);
+});
+
+test("best 解析：近似候选不唯一时不猜", () => {
+  const twin = { ...isaac, poiId: 99999, poiName: "圣以萨大教堂" };
+  assert.equal(parseBest("圣以大教堂", [isaac, twin], russiaCtx), null);
+});
+
+test("国内不受影响：国内候选即使名字只差一个字也不近似匹配", () => {
+  const domestic = { poiId: 1, poiName: "圣以撒大教堂", localName: "圣以撒大教堂",
+    district: { districtName: "太原", districtType: "City", parents: [{ districtName: "山西", districtType: "Province" }, { districtName: "中国", districtType: "Country" }] } };
+  assert.equal(parseBest("圣以大教堂", [domestic], { destinationCity: "太原", province: "山西" }), null);
 });

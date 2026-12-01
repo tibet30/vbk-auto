@@ -12,6 +12,7 @@ import { isCombinedPoiPlaceName, normalisePoiIdentityName } from "../../../share
 import { isKnownPoiNameAlias } from "../../../shared/poi-name-aliases.js";
 import { isCompatiblePoiIdentity } from "../../../shared/poi-candidate-identity.js";
 import { poiDisplayName } from "../../../shared/poi-display-name.js";
+import { isNearMissPoiName } from "../../../shared/poi-name-near-miss.js";
 import { countryShortName, isChinaCountryName } from "../../../shared/location-short-name.js";
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -75,7 +76,7 @@ export function pickBestPoi(
       // main-attraction request must never be satisfied by one of its pits,
       // halls, entrances, etc., merely because the name happens to contain it.
       return !isSubAttraction(rawName) && matchKeys.some((matchKey) => isConservativeContainmentMatch(matchKey, name, asRecord(item)));
-    });
+    }) ?? pickUniqueOverseasNearMiss(keyword, pool);
   };
   // Some VBK responses expose English/partial district metadata even though
   // the product context is Chinese. If the city-prefixed name has a unique
@@ -88,6 +89,13 @@ export function pickBestPoi(
   const poiId = positiveIntegerValue(poi?.poiId);
   if (!poiName || poiId === undefined) return null;
   return { poiName, poiId };
+}
+
+/** 境外译名常差一字；只在境外候选里、近似候选唯一时才认，国内候选不放宽。 */
+function pickUniqueOverseasNearMiss(keyword: string, pool: unknown[]): unknown {
+  const near = pool.filter((item) => candidateLocationNames(asRecord(item)).country
+    && isNearMissPoiName(keyword, candidatePoiName(item)));
+  return new Set(near.map((item) => asRecord(item)?.poiId)).size === 1 ? near[0] : undefined;
 }
 
 function filterPoisByContext(pois: unknown[], context?: { destinationCity?: string; province?: string }): unknown[] {

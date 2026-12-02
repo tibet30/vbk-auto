@@ -81,6 +81,7 @@ export interface AgentCoreDependencies {
   tools: AgentTool[];
   accountFor(localProductId: string): Promise<{ accountKey: string; productVersion: string }>;
   productFingerprint?(localProductId: string): Promise<string>;
+  countryNameCityFields?(localProductId: string): string[];
   prepareWorkflowReplay?(localProductId: string, content: string): Promise<{
     scope: string[]; summary: string; automationRunId: string; automationRunStatus?: "failed" | "succeeded";
   } | undefined> | { scope: string[]; summary: string; automationRunId: string; automationRunStatus?: "failed" | "succeeded" } | undefined;

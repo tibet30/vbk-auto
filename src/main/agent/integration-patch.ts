@@ -1,6 +1,7 @@
 import { hotelDowngradePermission } from "../../shared/hotel-downgrade-policy.js";
 import type { AiResponse, ProductDetail } from '../../shared/contracts.js';
 import { coerceProductFeaturesHtml } from '../domain/product/features-rich-text.js';
+import { isCountryNameAsCity } from '../../shared/destination-region.js';
 import { extractLockedConstraints } from './prompt-helpers.js';
 import { itineraryInputContractError } from '../planning/itinerary-input-contract.js';
 import { itineraryDaySchema } from '../planning/itinerary-day-schema.js';
@@ -243,8 +244,17 @@ function assertLockedPlanningPatch(product: ProductDetail, patch: Json): void {
   if (locked.nights !== undefined && basic?.nights !== undefined && basic.nights !== locked.nights) {
     throw new Error(`住宿晚数已锁定为 ${locked.nights} 晚，不能改为 ${basic.nights}`);
   }
+  assertConcreteCity("basicInfo.meetingCity", basic?.meetingCity);
+  assertConcreteCity("basicInfo.destinationCity", basic?.destinationCity);
+  assertConcreteCity("operations.pickupCity", operations?.pickupCity);
   if (locked.transport && operations?.transport !== undefined && operations.transport !== locked.transport) {
     throw new Error(`交通方式已锁定为 ${locked.transport}，不能覆盖`);
+  }
+}
+
+function assertConcreteCity(field: string, value: unknown): void {
+  if (typeof value === "string" && isCountryNameAsCity(value)) {
+    throw new Error(`${field} 不能写国家名「${value.trim()}」，请改成行程所在的具体城市（如首日接团城市）。`);
   }
 }
 

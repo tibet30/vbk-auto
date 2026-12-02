@@ -25,6 +25,7 @@ import type { AiResponse, ProductDetail, ProductSummary } from "../../shared/con
 import type { VbkDatabase } from "../infrastructure/database/database.js";
 import { productNotFound } from "../infrastructure/db-errors.js";
 import { applyProductPatchSafe } from "../operations/product-patch.js";
+import { isCountryNameAsCity } from "../../shared/destination-region.js";
 import { normaliseProductLocationFields, toPlatformShortLocationName } from "../../shared/location-short-name.js";
 import { requiresItineraryPoi } from "../../shared/itinerary-activity-kind.js";
 import { preserveItineraryRemovals } from "../../shared/preserve-itinerary-removals.js";
@@ -116,11 +117,13 @@ export class ProductMutationService {
       && !Array.isArray(current.product.basicInfo)
       ? current.product.basicInfo as Record<string, unknown>
       : {};
-    const lockedMeetingCity = options.allowMeetingCityCorrection ? "" : toPlatformShortLocationName(
+    const currentAnchorCity = toPlatformShortLocationName(
       typeof currentBasic.meetingCity === "string" && currentBasic.meetingCity.trim()
         ? currentBasic.meetingCity
         : currentBasic.destinationCity,
     );
+    const lockedMeetingCity = options.allowMeetingCityCorrection || isCountryNameAsCity(currentAnchorCity)
+      ? "" : currentAnchorCity;
     // 先按旧方案继承 spotId（模型输出不带 ID），后续 POI 保留与删除凭证都基于带 ID 的方案。
     const withIds = inheritItinerarySpotIds(current.product, product);
     // 人工把条目改成「自由活动 / 其他」后，生成重跑不得把它改回景点：类型凭证

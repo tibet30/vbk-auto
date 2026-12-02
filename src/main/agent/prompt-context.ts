@@ -103,7 +103,7 @@ function rulesForStage(stage: PreparationMajorStage, stayOnStage: string, itiner
   const common = [
     "先理解本轮用户意图。纯查询只查询和回答，不修改产品，也不请求录入确认。",
     "只使用 allowedActions 中的工具；prohibitedActions 一律禁止。",
-    "meetingCity 是已锁定城市，destinationCity 必须一致。",
+    "meetingCity 是已锁定城市，destinationCity 必须一致；若它们或 pickupCity 是国家名（如「俄罗斯」），不属于有效锁定，必须按行程首日接团地先改成具体城市。",
     "lockedConstraints 中的目的地、天数、POI、行程顺序和交通方式是用户明确约束，禁止覆盖或改换成其他地点。不要把普通描述误当成锁定项。",
     "不要把纯状态查询、继续执行、批准或确认等控制消息当成新的行程需求。",
     "资料准备以内容有无为目标，报价、地点映射、封面、套餐和文案等普通缺项由 AI 自行判断和补齐，不向运营反问。ask_user 的普通资料问题由程序交给 AI 自动回答；保留已明确的城市、天数、地点顺序与活动，真实资源ID仍由工具查询。登录凭证、真实平台权限和最终写入批准不属于可生成的资料。",

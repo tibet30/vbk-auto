@@ -1,5 +1,6 @@
 import { inferHotelTierFromUserText } from "../../shared/hotel-tiers.js";
 import type { DailyTransport } from "../../shared/product-form.js";
+import { isCountryNameAsCity } from "../../shared/destination-region.js";
 import { toPlatformShortLocationName } from "../../shared/location-short-name.js";
 import type { ProductDetail } from "../../shared/contracts.js";
 import type { LockedConstraints, LockedItineraryDay } from "../../shared/contracts-preparation.js";
@@ -47,8 +48,8 @@ export function extractLockedConstraints(
   const arrivalCity = text(traffic?.arrivalCity);
   const departureCity = text(traffic?.departureCity);
   return {
-    ...(text(basic?.destinationCity || basic?.meetingCity) ? { destinationCity: toPlatformShortLocationName(text(basic?.destinationCity || basic?.meetingCity)) } : {}),
-    ...(text(basic?.meetingCity) ? { meetingCity: toPlatformShortLocationName(text(basic?.meetingCity)) } : {}),
+    ...(lockableCity(basic?.destinationCity || basic?.meetingCity) ? { destinationCity: toPlatformShortLocationName(text(basic?.destinationCity || basic?.meetingCity)) } : {}),
+    ...(lockableCity(basic?.meetingCity) ? { meetingCity: toPlatformShortLocationName(text(basic?.meetingCity)) } : {}),
     ...(Number.isInteger(days) && days > 0 ? { days } : {}),
     ...(Number.isInteger(Number(basic?.nights)) ? { nights: Number(basic?.nights) } : {}),
     ...(text(sales?.productForm) ? { productForm: text(sales?.productForm) } : {}),
@@ -299,6 +300,10 @@ function unique(values: string[]): string[] {
 
 function asObject(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+}
+
+function lockableCity(value: unknown): boolean {
+  return Boolean(text(value)) && !isCountryNameAsCity(text(value));
 }
 
 function text(value: unknown): string {

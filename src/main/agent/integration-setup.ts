@@ -42,6 +42,7 @@ import { runQueuedApprovedWorkflow } from "./queued-approved-workflow.js";
 import { prepareUserInstruction } from "./integration-setup/prepare-user-instruction.js";
 import { reconcileUncertainAgentWrite } from "./integration-setup/reconcile-uncertain-write.js";
 import { handoffWizardStageRetry, prepareWizardStageRetry } from "./integration-setup/wizard-stage-retry.js";
+import { countryNameCityFields } from "../../shared/destination-region.js";
 
 export {
   restoreExplicitOperatorDeletion,
@@ -179,6 +180,7 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
       return { accountKey, productVersion: agentProductVersion(product) };
     },
     productFingerprint: async (localProductId) => agentProductVersion(db.getProduct(localProductId)!),
+    countryNameCityFields: (localProductId) => countryNameCityFields(db.getProduct(localProductId)?.product),
     resolvedPendingQuestions: (localProductId, questions) => {
       const data = db.getProduct(localProductId)?.product;
       if (!data) return [];

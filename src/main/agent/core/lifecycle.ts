@@ -5,7 +5,7 @@
 
 import { isPreparationRun } from "../preparation-run.js";
 import { canResumeLocalPreparation } from "../core-preparation-resume.js";
-import { reopenChangedApproval } from "./changed-approval.js";
+import { reopenChangedApproval, reopenForCountryNameCity } from "./changed-approval.js";
 import type { AgentSnapshot } from "../../../shared/contracts.js";
 import { type AgentCore, asCoreInternals } from "../core.js";
 import { externalAgentActionsBlocked, pauseSafeStartupExternalAction } from "../safe-startup-agent-guard.js";
@@ -89,6 +89,8 @@ export async function resumeCommand(core: AgentCore, id: string): Promise<AgentS
       pauseSafeStartupExternalAction(saved, (current, reason) => c.pauseRun(current, reason));
       return c.save(saved);
     }
+    const countryFields = approval && c.handoffs.isDeterministic(approval) ? c.deps.countryNameCityFields?.(id) ?? [] : [];
+    if (approval && countryFields.length) return reopenForCountryNameCity(c, id, approval, countryFields);
     if (approval && c.handoffs.isDeterministic(approval)) {
       // Unchanged phase B stays deterministic; changed plans need fresh approval.
       if (!await c.handoffs.refreshFingerprint(id, approval)) {

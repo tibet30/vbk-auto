@@ -92,12 +92,12 @@ const outputGuide = `${PRIVATE_TOUR_COPY_GUIDE}\n只输出一个 JSON 对象，�
   /basicInfo/subtitle → string，副标题（含行程亮点）
   /basicInfo/days → number，1~60
   /basicInfo/nights → number，0~59
-  /basicInfo/meetingCity → string，出发城市
-  /basicInfo/destinationCity → string，目的地城市
+  /basicInfo/meetingCity → string，接团/出发城市（必须是具体城市名，如「圣彼得堡」；不得写国家或省份名）
+  /basicInfo/destinationCity → string，目的地城市（必须是具体城市名；不得写国家或省份名）
   /basicInfo/province → string，省份
   /basicInfo/operationNotes → string，运营备注
   /operations/transport → "charter" / "shared" / "none"
-  /operations/pickupCity → string
+  /operations/pickupCity → string，接送城市（必须是具体城市名；不得写国家名）
   /operations/reusePickupForDropoff → true 或 false
   /operations/hotelSource → "nonPlatform"
   /operations/hotelTier → "当地3钻酒店/-3" / "当地4钻酒店/-4" / "当地5钻酒店/-38"

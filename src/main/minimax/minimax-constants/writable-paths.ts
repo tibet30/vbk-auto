@@ -9,8 +9,17 @@
  */
 
 import { z } from "zod";
+import { isCountryNameAsCity } from "../../../shared/destination-region.js";
 
 const nonEmptyText = z.string().trim().min(1);
+
+/**
+ * 城市字段必须是具体城市：「俄罗斯」「日本」这类国家名会让 VBK 城市查询
+ * 命中美国同名小镇（Russia, Ohio 等），或直接 0 候选，卡住 basic 阶段。
+ */
+const cityText = nonEmptyText.refine((value) => !isCountryNameAsCity(value), {
+  message: "必须填写具体接团/目的地城市，不能只写国家名",
+});
 
 export const writablePatchPrefixes = [
   "/sales/productType", "/sales/productForm", "/sales/splitGroup",
@@ -124,12 +133,12 @@ export const patchValueSchemas: Record<string, z.ZodType> = {
   "/basicInfo/subtitle": nonEmptyText,
   "/basicInfo/days": z.number().int().min(1).max(60),
   "/basicInfo/nights": z.number().int().min(0).max(59),
-  "/basicInfo/meetingCity": nonEmptyText,
-  "/basicInfo/destinationCity": nonEmptyText,
+  "/basicInfo/meetingCity": cityText,
+  "/basicInfo/destinationCity": cityText,
   "/basicInfo/province": nonEmptyText,
   "/basicInfo/operationNotes": nonEmptyText,
   "/operations/transport": z.enum(["charter", "shared", "none"]),
-  "/operations/pickupCity": nonEmptyText,
+  "/operations/pickupCity": cityText,
   "/operations/reusePickupForDropoff": z.boolean(),
   "/operations/hotelSource": z.literal("nonPlatform"),
   "/operations/hotelTier": z.enum(["当地3钻酒店/-3", "当地4钻酒店/-4", "当地5钻酒店/-38"]),

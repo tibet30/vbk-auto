@@ -9,6 +9,8 @@ function yearlyProduct() {
   const start=new Date(); const tomorrow=new Date(start); tomorrow.setDate(tomorrow.getDate()+1);
   if(start.getMonth()!==tomorrow.getMonth()) start.setDate(start.getDate()+1);
   const end=new Date(start); end.setDate(end.getDate()+364);
+  // 尾月只剩 1 天（落在下月 1 日）时整体后移，避免月份/季度批次退化成单日批次
+  if(end.getDate()===1){ start.setDate(start.getDate()+1); end.setDate(end.getDate()+1); }
   return {...product, commercial:{...product.commercial,inventory:{...product.commercial.inventory,startDate:localBusinessDate(start),endDate:localBusinessDate(end)}}};
 }
 

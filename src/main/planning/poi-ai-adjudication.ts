@@ -140,11 +140,19 @@ function adjudicationContext(product: Json, keyword: string, dayNumber: number, 
       (Array.isArray(value.spots) ? value.spots : []).filter((spot: Json) => spot?.poiId && spot.poiName && spot.name !== keyword)
         .map((spot: Json) => ({ day: Number(value.day), name: spot.name, poiName: spot.poiName,
           ...(spot.city ? { city: spot.city } : {}), ...(spot.district ? { district: spot.district } : {}) }))),
+    // 原名模糊时（如「圣彼得堡广场」）景点与当天的文字描述是最直接的证据。
+    spotDescription: describedSpot(day, keyword),
+    dayDescription: typeof day?.description === "string" ? day.description : null,
     province: province || null,
     destination: basic.destination ?? null,
     destinationCity: basic.destinationCity ?? null,
     meetingCity: basic.meetingCity ?? null,
   };
+}
+
+function describedSpot(day: Json | undefined, keyword: string): string | null {
+  const spot = (Array.isArray(day?.spots) ? day.spots : []).find((value: Json) => value?.name === keyword);
+  return typeof spot?.description === "string" && spot.description.trim() ? spot.description.trim() : null;
 }
 
 function candidateLabel(candidate: Candidate, inRule: boolean, distanceKm: number | undefined): string {

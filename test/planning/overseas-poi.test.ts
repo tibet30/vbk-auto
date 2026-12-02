@@ -235,3 +235,16 @@ test("旧数据补齐：回查不到同一 POI 或没有国家时保持原样", 
   assert.equal(await backfillItineraryPoiCoordinates(runtime as never, "ru", [{ day: 2, spots: [spot] }]), false);
   assert.equal("country" in spot, false);
 });
+
+test("AI 裁决的上下文带上景点描述与当天描述，模糊的原名靠它判断", async () => {
+  const described = { ...russiaProduct, itinerary: [{ day: 1, title: "圣彼得堡-圣彼得堡广场", description: "下午在市中心广场漫步，欣赏冬宫外立面",
+    spots: [{ name: "圣彼得堡广场", kind: "attraction", poiId: null, poiName: null, description: "先在圣彼得堡广场漫步，欣赏冬宫与圣以大教堂外立面建筑群" }] }] };
+  const detail = buildPoiSuggestDetailResult({ httpStatus: 200, businessStatus: "Success", best: null, payload: {}, poiList: [isaac] });
+  let seen: Record<string, unknown> | undefined;
+  await resolvePlanningPoiAutoSelection({ localProductId: "ru", keyword: "圣彼得堡广场", product: described as never,
+    context: { ...russiaCtx, itineraryDay: 1, spotName: "圣彼得堡广场" } as never, detail,
+    checkAvailability: async () => ({ status: "available" as const }),
+    disambiguate: async ({ context }) => { seen = context; return { pickedText: null, confidence: 0 }; } });
+  assert.match(String(seen?.spotDescription), /冬宫与圣以大教堂外立面建筑群/u);
+  assert.match(String(seen?.dayDescription), /市中心广场漫步/u);
+});

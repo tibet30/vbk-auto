@@ -77,7 +77,7 @@ export function createAgentBusinessTools(deps: AgentBusinessDependencies): Agent
       }, 'ai', { status: current.status });
       current = get(localProductId);
     }
-    const runtime = new DbOrchestratorRuntime(deps.db, deps.browser, deps.productMutations, task => withPage(task), resolveTrafficAvailability, deps.disambiguatePoiOption, deps.resourceQueries);
+    const runtime = new DbOrchestratorRuntime(deps.db, deps.browser, deps.productMutations, task => withPage(task), resolveTrafficAvailability, deps.disambiguatePoiOption, deps.resourceQueries, deps.proposePoiNames);
     const tasks = await enrichItineraryPois({
       localProductId,
       destination: cleanText((current.product.basicInfo as JsonObject)?.meetingCity),

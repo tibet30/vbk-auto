@@ -21,6 +21,7 @@ import { productNotFound } from "../infrastructure/db-errors.js";
 import { AgentCore } from "./core.js";
 import { SAFE_STARTUP_EXTERNAL_ACTION_BLOCK_REASON } from "./safe-startup-agent-guard.js";
 import { createAgentModel } from "./agent-model-factory.js";
+import { proposePoiAlternativeNames } from "../minimax/poi-alternative-names.js";
 import { gatewayAttributionFields, productAttribution } from "../ai/product-attribution.js";
 import { createAgentBusinessTools, agentProductVersion } from "./integration.js";
 import { agentPlannerContextForRun, agentTaskContext } from "./integration-context.js";
@@ -142,6 +143,13 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
           productName: db.getProduct(localProductId)?.name,
           onEvent: (event) => recordAgentUsage(db, localProductId, event),
         }),
+      proposePoiNames: async ({ localProductId, desired, product, context: nameContext, tried }) => {
+        const settings = getSettings();
+        const profile = aiProviderConfig(settings, settings.aiProvider);
+        return proposePoiAlternativeNames({ apiKey: await apiKey(settings.aiProvider), baseUrl: profile.baseUrl, model: profile.model, provider: settings.aiProvider },
+          { desired, product, context: nameContext, tried,
+            ...(localProductId ? { usage: { localProductId, productName: db.getProduct(localProductId)?.name, stage: "planningPoiNames", onEvent: (event) => recordAgentUsage(db, localProductId, event) } } : {}) });
+      },
       disambiguatePoiOption: async ({ localProductId, desired, product, candidates, context: poiContext }) => {
         const outcome = await (await context.aiService()).disambiguateOption({
           kind: "spot", desired, product, candidates, ...(poiContext ? { context: poiContext } : {}),

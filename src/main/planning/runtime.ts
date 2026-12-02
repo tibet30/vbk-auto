@@ -26,6 +26,8 @@ import { injectAccountButler } from "../operations/account-butler-inject.js";
 import { applyManualReviewField } from "../operations/manual-review-field.js";
 import { resolvePlanningPoiAutoSelection, type PoiAutoDisambiguator } from "./poi-auto-selection.js";
 import { historicalConfirmedPoiId } from "./historical-poi-selection.js";
+import { widenPoiSearch, type PoiNameProposer } from "./poi-alternative-search.js";
+import { originalOvernightRoute } from "../../shared/original-itinerary-route.js";
 import { mergePoiAdjudications } from "../../shared/poi-adjudication-receipt.js";
 import { planningWriteContractError } from "./itinerary-input-contract.js";
 import { extractLockedConstraints } from "../agent/prompt-helpers.js";
@@ -89,6 +91,8 @@ export class DbOrchestratorRuntime implements OrchestratorRuntime {
     private readonly trafficLineAvailabilityResolver?: (localProductId: string) => Promise<TrafficLineEndpointAvailability | null>,
     private readonly poiDisambiguate?: PoiAutoDisambiguator,
     private readonly resourceQueries?: ResourceQueryOverrides,
+    /** 境外景点原名查不到时，让 AI 给出同一地点的其他名称；未配置时保持只按原名搜索。 */
+    private readonly poiNameProposer?: PoiNameProposer,
   ) {
     this.productMutations = productMutations ?? new ProductMutationService(db);
   }
@@ -126,17 +130,33 @@ export class DbOrchestratorRuntime implements OrchestratorRuntime {
     if (!this.browser) return { status: "uncertain" as const };
     const product = this.db.getProduct(localProductId);
     if (!product) return { status: "uncertain" as const };
-    const query = async () => resolvePlanningPoiAutoSelection({
+    const effective = itinerary ? { ...product.product, itinerary } : product.product;
+    const search = async (name: string) => platformResourceGateway(this.db, localProductId).query('poi', { keyword: name, context },
+      async () => this.resourceQueries?.poi ? this.resourceQueries.poi(name, context) : suggestPoiDetail(await getVbkRequestPage(this.browser!), name, context),
+      value => !value.candidates.length);
+    const select = (detail: Awaited<ReturnType<typeof search>>) => resolvePlanningPoiAutoSelection({
       localProductId,
       keyword,
-      product: itinerary ? { ...product.product, itinerary } : product.product,
+      product: effective,
       context,
-      detail: await platformResourceGateway(this.db, localProductId).query('poi', { keyword, context }, async () => this.resourceQueries?.poi
-        ? this.resourceQueries.poi(keyword, context) : suggestPoiDetail(await getVbkRequestPage(this.browser!), keyword, context), value => !value.candidates.length),
+      detail,
       confirmedPoiId: historicalConfirmedPoiId(this.db, product, keyword),
       checkAvailability: (poiId) => this.getPoiAvailability(poiId),
       disambiguate: this.poiDisambiguate,
     });
+    const query = async () => {
+      const detail = await search(keyword);
+      const first = await select(detail);
+      const reason = first.status === "uncertain" ? first.reason : undefined;
+      if (!this.poiNameProposer || (reason !== "no_candidate" && reason !== "identity_mismatch")) return first;
+      const spotContext = context as { itineraryDay?: number } | undefined;
+      const day = (Array.isArray(effective.itinerary) ? effective.itinerary as Array<Record<string, unknown>> : [])
+        .find((item) => Number(item.day) === spotContext?.itineraryDay);
+      const wider = await widenPoiSearch({ localProductId, keyword, product: effective, detail, search,
+        context: { day: spotContext?.itineraryDay ?? null, ...(day ? { dayTitle: day.title ?? null, originalRoute: originalOvernightRoute(effective, day) ?? null } : {}) },
+        propose: this.poiNameProposer });
+      return wider ? select(wider) : first;
+    };
     return this.runVbkPageExclusive ? this.runVbkPageExclusive(query) : query();
   }
 

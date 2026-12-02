@@ -8,6 +8,7 @@ import type {
 import { logInfo, logWarn } from "../../shared/log-timestamp.js";
 import { logAIPrompt } from "../ai/prompt-log.js";
 import { gatewayAttributionFields } from "../ai/product-attribution.js";
+import { createWithBudgetRetry } from "./length-retry.js";
 import {
   MiniMaxServiceError,
   advisorOutcomeSchema,
@@ -162,10 +163,11 @@ export async function disambiguateOption(
       }) },
     ];
     logAIPrompt({ entry: "MiniMax.disambiguateOption", provider: config.provider ?? "minimax", model: config.model, messages });
-    const response = await createMiniMaxClient(config, disambiguationTimeout()).chat.completions.create({
+    const client = createMiniMaxClient(config, disambiguationTimeout());
+    const response = await createWithBudgetRetry(512, (budget) => client.chat.completions.create({
       model: config.model,
       messages,
-      max_completion_tokens: 512,
+      max_completion_tokens: budget,
       temperature: 0.1,
       tools: [disambiguateTool],
       tool_choice: { type: "function", function: { name: "submit_disambiguation" } },
@@ -176,7 +178,7 @@ export async function disambiguateOption(
         ...(input.usage?.productName ? { productName: input.usage.productName } : {}),
         source: "planning",
       }),
-    } as never);
+    } as never));
     emitMiniMaxUsage(config, input.usage, "automation.disambiguate", input.usage?.stage ?? input.kind, Date.now() - startedAt, response);
     const toolCall = response.choices[0]?.message.tool_calls?.find(
       (call) => "function" in call && call.function.name === "submit_disambiguation",

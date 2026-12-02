@@ -1,4 +1,5 @@
 import { saveStructuredProductClauses } from "./clauses-api.js";
+import { countryNameFromProvince } from "../../../shared/destination-region.js";
 import { enrichItineraryPoiMetadata } from "./itinerary-api/poi-metadata.js";
 import { isExteriorOnlyVisit } from "./itinerary-api/visit-semantics.js";
 import type { VbkSessionRequestBrowser } from "../../infrastructure/vbk-session-request.js";
@@ -44,6 +45,12 @@ export async function fillAndSaveTerms(page: VbkSessionRequestBrowser, product: 
   return saveStructuredProductClauses(page, productId, {
     productForm: product.sales?.productForm,
     childBookable: Number(product.commercial?.pricing?.child) !== 0,
+    overseasCountry: overseasCountryOf(product),
     adultTicketInclusionText: buildAdultTicketInclusionText(enrichedItinerary),
   });
+}
+
+function overseasCountryOf(product: any): string {
+  const country = countryNameFromProvince(product.basicInfo?.province);
+  return country === "中国" ? "" : country;
 }

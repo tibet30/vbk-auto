@@ -29,7 +29,10 @@ export interface PoiSuggestTextField {
 
 export interface PoiSuggestCandidate {
   index: number;
+  /** 展示名：优先取含汉字的字段（国内/境外同名规则见 poiDisplayName）。 */
   poiName: string | null;
+  /** 平台原始本地名；境外景点常是当地语言，与 poiName 不同时供人工比对着选。 */
+  localName?: string | null;
   poiId: number | null;
   province?: string | null;
   city?: string | null;

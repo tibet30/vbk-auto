@@ -1,7 +1,8 @@
-import { PRODUCT_FORM_LABELS, PRODUCT_TYPE_LABELS } from "../../constants.js";
+import { PRODUCT_FORM_LABELS } from "../../constants.js";
 import { vbkSessionRequest, type VbkSessionRequestBrowser } from "../../../infrastructure/vbk-session-request.js";
 import { assertVbkAckSuccess } from "../../../infrastructure/vbk-response-error.js";
 import { supportsSmallGroupSettings, type ProductForm } from "../../../../shared/product-form.js";
+import { matchSaleControlContract } from "./contract-match.js";
 import { getProductBaseInfoApi } from "../basic-info/api.js";
 import { fetchCurrentUserInfo } from "../../../infrastructure/current-user.js";
 import { resolveCreateBusinessContext } from "./business-context.js";
@@ -51,12 +52,6 @@ export async function loadSaleControlCreateState(page: VbkSessionRequestBrowser)
     throw new Error("VBK 销售控制接口缺少合同或分销区域配置");
   }
   return state;
-}
-
-function exactOne(items: Json[], key: string, value: string, label: string): Json {
-  const matches = items.filter((item) => String(item[key] ?? "").trim() === value);
-  if (matches.length !== 1) throw new Error(`${label}「${value}」无法唯一匹配：${matches.length} 个候选`);
-  return matches[0];
 }
 
 async function resolveBrand(page: VbkSessionRequestBrowser, state: Json, vendorId: number): Promise<Json> {
@@ -113,14 +108,10 @@ export async function configureProductShellApi(
   if (!Number.isInteger(vendorId) || vendorId <= 0) throw new Error("VBK 销售控制缺少合法 vendorId");
   const form = formOf(product);
   const businessContext = await resolveCreateBusinessContext(page, vendorId, form);
-  const type = record(product.sales).productType === "domesticLong" ? "domesticLong" : "domesticShort";
-  const contracts = list(state.contractDtos).filter((contract) =>
-    list(contract.categoryDtos).some((item) => item.productCategoryName === PRODUCT_TYPE_LABELS[type])
-    && list(contract.patternDtos).some((item) => item.productPatternName === PRODUCT_FORM_LABELS[form]));
-  if (contracts.length !== 1) throw new Error(`VBK 合同无法按产品类型和形态唯一匹配：${contracts.length} 个候选`);
-  const contract = contracts[0];
-  const category = exactOne(list(contract.categoryDtos), "productCategoryName", PRODUCT_TYPE_LABELS[type], "产品类型");
-  const pattern = exactOne(list(contract.patternDtos), "productPatternName", PRODUCT_FORM_LABELS[form], "产品形态");
+  // 合同类别按地域切分（境内/出境），出境账号没有「境内*」类别；
+  // 由匹配函数按产品目的地先选地域，再要求合同唯一。
+  const matched = matchSaleControlContract(list(state.contractDtos), product, form);
+  const { contract, category, pattern } = matched;
   const [brand, channels] = await Promise.all([
     resolveBrand(page, state, vendorId),
     Promise.resolve(enabledChinaChannels(state)),
@@ -183,14 +174,16 @@ export async function configureProductShellApi(
 export async function verifyExistingProductShellApi(page: VbkSessionRequestBrowser, product: Json, productId: string): Promise<void> {
   const state = await loadSaleControlCreateState(page);
   const form = formOf(product);
-  const type = record(product.sales).productType === "domesticLong" ? "domesticLong" : "domesticShort";
   const readback = await getProductBaseInfoApi(page, productId);
   const sale = record(readback.saleControlInfo);
+  // 回读校验按远端实际写入的类别/形态 ID 反查合同，不依赖境内/出境名称；
+  // 否则出境产品会被固定名的境内类别判成“回读不一致”。
+  const categoryId = Number(sale.productCategoryID ?? sale.productCategoryId);
+  const patternId = Number(sale.productPatternID ?? sale.productPatternId);
   const matches = list(state.contractDtos).filter(contract =>
-    list(contract.categoryDtos).some(item => item.productCategoryName === PRODUCT_TYPE_LABELS[type]
-      && Number(item.productCategoryId) === Number(sale.productCategoryID ?? sale.productCategoryId))
-    && list(contract.patternDtos).some(item => item.productPatternName === PRODUCT_FORM_LABELS[form]
-      && Number(item.productPatternId) === Number(sale.productPatternID ?? sale.productPatternId)));
+    list(contract.categoryDtos).some(item => Number(item.productCategoryId) === categoryId)
+    && list(contract.patternDtos).some(item => Number(item.productPatternId) === patternId
+      && item.productPatternName === PRODUCT_FORM_LABELS[form]));
   if (matches.length !== 1 || !(Number(sale.brandId) > 0)) {
     throw new Error("已有产品壳销售控制回读不一致，不能继续录入。");
   }

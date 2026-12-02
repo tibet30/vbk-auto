@@ -6,7 +6,7 @@ import {
 export function noPageClauseClient(
   tamperReadback = false,
   childBookable = true,
-  optional: { omit?: number[]; tamperMinutes?: boolean; unselected?: number[] } = {},
+  optional: { omit?: number[]; tamperMinutes?: boolean; unselected?: number[]; overseasTemplate?: boolean } = {},
 ) {
   const saved = new Map<number, any[]>();
   const savedUnbookingRules = new Map<number, any[]>();
@@ -27,7 +27,11 @@ export function noPageClauseClient(
         };
       } else if (endpoint.endsWith("getClausePackage")) {
         const persisted = saved.get(tab);
-        const ids = DEFAULT_SELECTED_CLAUSE_IDS[tab as keyof typeof DEFAULT_SELECTED_CLAUSE_IDS];
+        const overseasIds: Record<number, number | null> = { 3014: 3025, 1120: 1121, 478: null };
+        const ids = DEFAULT_SELECTED_CLAUSE_IDS[tab as keyof typeof DEFAULT_SELECTED_CLAUSE_IDS]
+          .map((id): number | null => optional.overseasTemplate && id in overseasIds ? overseasIds[id]! : id)
+          .filter((id): id is number => id !== null)
+          .concat(optional.overseasTemplate && tab === 2 ? [613] : []);
         const optionalItems = tab !== 4 ? [] : OPTIONAL_NOTICE_CLAUSE_IDS
           .filter((id) => !optional.omit?.includes(id))
           .map((id) => {
@@ -40,7 +44,7 @@ export function noPageClauseClient(
           });
         data.clauseTypeDtos = [{ clauseTypeId: tab, clauseItemDtos: [...optionalItems, ...ids.filter(id => childBookable || ![10091, 10087].includes(id)).map(id => {
           const item = persisted?.find(item => item.clauseItemId === id);
-          const component = id === 13 ? "landticketremarks" : id === 10087 ? "landticket2" : id === 1079 ? "otherfeewithout1" : undefined;
+          const component = id === 13 ? "landticketremarks" : id === 10087 ? "landticket2" : id === 1079 ? "otherfeewithout1" : id === 613 ? "outboundvisacontent" : undefined;
           const value = item?.elementDtos.find((element: any) => element.componentCode === component)?.value ?? "";
           const selected = !optional.unselected?.includes(id) || item ? "T" : "F";
           return { clauseItemId: id, itemType: "F", isShow: "T", selected, clauseComponentDtos: component

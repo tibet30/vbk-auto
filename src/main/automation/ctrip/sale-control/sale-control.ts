@@ -4,9 +4,9 @@
 import { logWarn } from "../../../../shared/log-timestamp.js";
 import { URLS } from "../../constants.js";
 import {
-  PRODUCT_TYPE_LABELS,
   PRODUCT_FORM_LABELS,
 } from "../../constants.js";
+import { saleControlCategoryLabels } from "./contract-match.js";
 import { assertCount } from "../utils.js";
 import {
   findRowByTitle,
@@ -61,9 +61,8 @@ async function inspectProductList(page: VbkPage) {
  *   5. 点「下一步」并等待携程跳转到 baseInfoMerge 等产品详情页，返回产品 ID。
  */
 async function configureProductShell(page: VbkPage, product: SaleControlProduct): Promise<string> {
-  const productType = product?.sales?.productType === "domesticLong"
-    ? "domesticLong"
-    : "domesticShort";
+  // 产品类型下拉的名称带地域（境内 / 出境），由合同与目的地共同决定。
+  const [categoryLabel] = saleControlCategoryLabels(product);
   const requestedForm = product?.sales?.productForm;
   const productForm = isProductForm(requestedForm) ? requestedForm : "privateTour";
 
@@ -75,9 +74,9 @@ async function configureProductShell(page: VbkPage, product: SaleControlProduct)
 
   // 1) 产品类型
   const productTypeRow = findRowByTitle(page, "产品类型");
-  const productTypeResult = await setEnabledSelectByLabel(page, productTypeRow, PRODUCT_TYPE_LABELS[productType], "产品类型");
+  const productTypeResult = await setEnabledSelectByLabel(page, productTypeRow, categoryLabel, "产品类型");
   if (!productTypeResult?.selected) {
-    throw new Error(`产品类型未确认选中「${PRODUCT_TYPE_LABELS[productType]}」，已停止选择产品形态。`);
+    throw new Error(`产品类型未确认选中「${categoryLabel}」，已停止选择产品形态。`);
   }
 
   // 2) 产品形态

@@ -45,6 +45,8 @@ function harness(config: {
   mutateBusinessAndDiagnosticsDuringRead?: boolean;
   mutateWorkflowDuringRead?: boolean;
   variant?: "draft" | "formal";
+  /** 只创建了产品壳、没有任何行程版本（VBK tourInfos 为空）。 */
+  emptyProduct?: boolean;
   verifiedPlan?: boolean;
   missingEndpointPlan?: boolean;
   trafficDisabled?: boolean;
@@ -75,12 +77,14 @@ function harness(config: {
       runVbkPageExclusive: async (task: () => Promise<unknown>) => task(),
     } as any,
     accountFor: async () => ({ accountKey: "vbk_account", productVersion: "version-7" }),
-    readCreationVariant: async () => ({
-      variant: config.variant ?? "draft",
-      unsubmittedDraftVerified: config.verifiedPlan ?? true,
-      ids: { draft: "79189107" },
-      poi85862: { suffixName: "日喀则", description: "test" },
-    }),
+    readCreationVariant: async () => config.emptyProduct
+      ? { variant: "unknown", unsubmittedDraftVerified: false, ids: {} }
+      : {
+        variant: config.variant ?? "draft",
+        unsubmittedDraftVerified: config.verifiedPlan ?? true,
+        ids: { draft: "79189107" },
+        poi85862: { suffixName: "日喀则", description: "test" },
+      },
     readPreflight: async (_page: unknown, _product: unknown, _productId: string, options: unknown) => {
       preflightIds.push(options);
       if (config.mutateDiagnosticsDuringRead) {
@@ -280,4 +284,18 @@ test("rejects a business edit even when diagnostics also changed", async () => {
     },
   );
   assert.equal(saved.length, 0);
+});
+
+test("only a product shell with no itinerary version returns an actionable hint instead of stopping", async () => {
+  const { tool, saved, preflightIds, current } = harness({ emptyProduct: true });
+  const result = await tool.execute({}, { localProductId: "local-product", accountKey: "", productVersion: "" });
+  assert.equal(saved.length, 0);
+  assert.equal(preflightIds.length, 0);
+  assert.equal(result.terminal, undefined);
+  assert.match(result.content, /只有产品壳/);
+  assert.match(result.content, /continue_approved_workflow/);
+  assert.equal(result.data?.recoverable, false);
+  assert.equal(result.data?.reason, "no-itinerary-version");
+  // 空壳结论不能被误当成恢复成功而改写产品状态。
+  assert.equal(current().status, "blocked");
 });

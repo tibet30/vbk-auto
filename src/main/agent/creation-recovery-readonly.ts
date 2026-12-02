@@ -71,6 +71,22 @@ export function createVbkCreationRecoveryTools(deps: CreationRecoveryReadOnlyDep
           const beforeAccount = await deps.accountFor(ctx.localProductId);
           const page = await getVbkRequestPage(deps.browser);
           const draft = await deps.readCreationVariant(page, input.productId);
+          // 只创建了产品壳、还从未保存过任何行程版本：这是「刚建壳就被中断」的
+          // 正常中间态，不是危险恢复态。直接抛错会让 Agent 连续失败两次后暂停，
+          // 产品再也走不下去；这里给出可操作结论，让 Agent 改走继续录入。
+          if (draft.variant !== "draft" && Object.keys(draft.ids ?? {}).length === 0) {
+            return {
+              content: `VBK 侧产品 ${input.productId} 目前只有产品壳，没有任何未提审草稿或正式行程版本，只读恢复不适用。`
+                + "请继续走准备流程：先按 readiness 待办逐项补齐（例如大交通端点可用性核验），"
+                + "方案就绪后调用 request_approval 请运营确认，确认后再用 continue_approved_workflow 执行录入。",
+              data: {
+                productId: input.productId,
+                recoveryMode: "readonly",
+                recoverable: false,
+                reason: "no-itinerary-version",
+              },
+            };
+          }
           const draftTourInfoId = assertUnsubmittedDraft(draft);
 
           const preflight = await readPreflight(page, input.product.product, input.productId, { itineraryTourInfoId: draftTourInfoId });

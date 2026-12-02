@@ -5,6 +5,7 @@ import { toPlatformShortLocationName } from '../../../shared/location-short-name
 import { platformHotelStayGroups } from '../../../shared/platform-hotel-rules.js';
 import { resolveResourceSegmentCityApi, segmentsFromPayload } from './vehicle-resource-api.js';
 import { toVbkCityName } from '../../../shared/region-overrides.js';
+import { countryNameFromProvince } from '../../../shared/destination-region.js';
 
 type Json = Record<string, any>;
 
@@ -18,7 +19,7 @@ export async function resolveHotelRuleRouteCities(page: any, product: Json): Pro
     if (cities.has(group.cityName) || group.cityName === anchor) continue;
     const days = product.itinerary.filter((day: Json) => group.dayNumbers.includes(Number(day.day)));
     if (!days.length || !days.every((day: Json) => explicitRouteCity(product, day, group.cityName))) continue;
-    const city = await resolveResourceSegmentCityApi(page, group.cityName, { countryName: '中国' });
+    const city = await resolveResourceSegmentCityApi(page, group.cityName, { countryName: countryNameFromProvince(product.basicInfo?.province) || '中国' });
     if (!toPlatformShortLocationName(city.provinceName)) throw new Error(`住宿城市「${group.cityName}」的平台查询缺少省份，不能确认跨省住宿`);
     cities.set(group.cityName, city);
   }
@@ -34,7 +35,7 @@ export async function resolveStayCityAliases(page: any, product: Json, payload: 
   for (const [index, group] of platformHotelStayGroups(product).entries()) {
     const saved = toPlatformShortLocationName(lodging[index]?.segmentBase?.destinationCity?.cityName);
     if (cities.has(group.cityName) || !saved || saved === toPlatformShortLocationName(toVbkCityName(group.cityName))) continue;
-    cities.set(group.cityName, await resolveResourceSegmentCityApi(page, group.cityName, { countryName: '中国' }));
+    cities.set(group.cityName, await resolveResourceSegmentCityApi(page, group.cityName, { countryName: countryNameFromProvince(product.basicInfo?.province) || '中国' }));
   }
   return cities;
 }

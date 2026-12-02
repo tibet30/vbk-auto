@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const source = readFileSync("src/renderer/app/views/workspace/review-summary-itinerary-poi.tsx", "utf8");
+const labelsSource = readFileSync("src/renderer/app/views/workspace/review-summary-itinerary-poi-labels.ts", "utf8");
 const stylesSource = readFileSync("src/renderer/app/views/workspace/review-summary-itinerary-poi.module.less", "utf8");
 const ipcSource = readFileSync("src/main/ipc/product-ai-ipc.ts", "utf8");
 
@@ -25,12 +26,27 @@ test("已匹配 POI 仍保留编辑按钮，并在下拉候选中展示省市地
   assert.match(source, /city: selected\.city \?\? undefined/);
   assert.match(source, /district: selected\.district \?\? undefined/);
   assert.doesNotMatch(source, /(province|city|district): selected\.\1 \?\? null/);
-  assert.match(source, /地域未知/);
+  assert.match(labelsSource, /地域未知/);
   assert.doesNotMatch(source, /可选择/);
   assert.doesNotMatch(source, /candidate\.poiId \?\? "无 poiId"/);
   assert.match(source, /<Select[\s\S]*aria-label="选择 VBK POI"/);
-  assert.match(source, /\{candidate\.poiName\} · \{formatCandidateLocation\(candidate\)\}/);
+  assert.match(source, /\{formatCandidateOptionLabel\(candidate\)\}/);
   assert.match(stylesSource, /\.candidateSelect\s*\{[\s\S]*width:\s*100%/);
+});
+
+test("候选下拉补足辨识字段：本地原名、境外国家层、地址与 POI 对账信息", () => {
+  // 境外候选平台常只给当地语言名，运营需要原名 + 国家层 + 地址才能区分同名 POI。
+  assert.match(labelsSource, /localName && localName !== name \? `\$\{name\}（\$\{localName\}）` : name/);
+  assert.match(labelsSource, /candidate\.localName\?\.trim\(\)/);
+  assert.match(labelsSource, /if \(!country \|\| isChinaCountryName\(country\)\) return region \|\| "地域未知";/);
+  assert.match(labelsSource, /shortenText\(candidate\.address, CANDIDATE_ADDRESS_MAX\)/);
+  assert.match(labelsSource, /`POI \$\{candidate\.poiId\}`/);
+  assert.match(labelsSource, /坐标 \$\{candidate\.latitude\.toFixed\(4\)\}/);
+  assert.match(source, /\{selectedDetail && <p className=\{styles\.candidateDetail\}>\{selectedDetail\}<\/p>\}/);
+  assert.match(stylesSource, /\.candidateDetail\s*\{[\s\S]*color:\s*var\(--muted-foreground\)/);
+  // 仍然禁止把原始 textFields 摊到界面上：展示只用收敛后的契约字段。
+  assert.doesNotMatch(source, /textFields/);
+  assert.doesNotMatch(labelsSource, /textFields/);
 });
 
 test("已匹配文案在有行政区时展示斜杠区域，无行政区时只显示名称", () => {

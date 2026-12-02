@@ -5,6 +5,7 @@ import { Select } from "../../helpers/Select";
 import type { PoiSuggestCandidate, PoiSuggestDetailResult, PoiSuggestLogContext } from "../../../../shared/contracts";
 import type { ItineraryTimelineSpotItem } from "./review-summary-itinerary-types";
 import { formatPoiRegion } from "./review-summary-itinerary-types";
+import { formatCandidateDetail, formatCandidateOptionLabel } from "./review-summary-itinerary-poi-labels";
 import styles from "./review-summary-itinerary-poi.module.less";
 import { logDebug } from "../../../../shared/log-timestamp.js";
 
@@ -34,6 +35,7 @@ export function ItinerarySpotPoiEditor({ localProductId, item }: { localProductI
   const [loading, setLoading] = useState<"search" | "save" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const selectableCandidates = detail?.candidates.filter((candidate) => candidate.selectable) ?? [];
+  const selectedDetail = selected ? formatCandidateDetail(selected) : null;
   const logContext = (extra: Partial<PoiManualLogContext> = {}): PoiManualLogContext => ({
     localProductId,
     dayIndex: item.dayIndex,
@@ -259,12 +261,13 @@ export function ItinerarySpotPoiEditor({ localProductId, item }: { localProductI
             <option value="" disabled>选择匹配的 VBK POI</option>
             {selectableCandidates.map((candidate) => (
               <option key={`${candidate.index}-${candidate.poiId}`} value={candidate.index}>
-                {candidate.poiName} · {formatCandidateLocation(candidate)}
+                {formatCandidateOptionLabel(candidate)}
               </option>
             ))}
           </Select>
         </label>
       )}
+      {selectedDetail && <p className={styles.candidateDetail}>{selectedDetail}</p>}
       {error && <p className={styles.error}>{error}</p>}
       <button
         type="button"
@@ -277,10 +280,6 @@ export function ItinerarySpotPoiEditor({ localProductId, item }: { localProductI
       </button>
     </div>
   );
-}
-
-function formatCandidateLocation(candidate: PoiSuggestCandidate): string {
-  return formatPoiRegion(candidate) || "地域未知";
 }
 
 function formatMatchedPoiLabel(item: ItineraryTimelineSpotItem): string {

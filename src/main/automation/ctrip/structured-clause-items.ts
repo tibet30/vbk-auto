@@ -1,3 +1,4 @@
+// 结构化条款项的格式化、勾选与境内外模板条款替代解析。
 type ClauseRecord = Record<string, any>;
 
 interface ClauseElement {
@@ -113,4 +114,16 @@ export function setClauseComponentValue(
   });
   if (!found) throw new Error(`VBK 条款 ${clauseItemId} 缺少组件 ${componentCode}`);
   return next;
+}
+
+export function resolveClauseIds(
+  clauseTypeDtos: ClauseRecord[] = [],
+  clauseItemId: number,
+  alternatives: Readonly<Record<number, readonly number[]>>,
+): number[] {
+  if (findClause(clauseTypeDtos, clauseItemId)) return [clauseItemId];
+  const substitutes = alternatives[clauseItemId];
+  if (!substitutes) return [clauseItemId];
+  const found = substitutes.find((id) => findClause(clauseTypeDtos, id));
+  return found === undefined ? [] : [found];
 }

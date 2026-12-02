@@ -43,6 +43,7 @@ function toPoiSuggestCandidate(item: unknown, index: number): PoiSuggestCandidat
   return {
     index,
     poiName,
+    localName: stringValue(poi?.localName),
     poiId,
     province: location.province,
     city: location.city,

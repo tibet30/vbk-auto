@@ -69,12 +69,15 @@ test("工具可读可写，写入会真的到达外部进程", async () => {
 });
 
 test("外部调用超时按「结果不确定」处理，不当作普通失败", async () => {
-  const source = createMcpSkillSource({ servers: [{ ...fixtureConfig(), timeoutMs: 400 }], ttlMs: 0 });
+  // timeoutMs 同时约束连接/列工具与工具调用：给足握手预算，仍远短于 slow_tool 的耗时，
+  // 全量并行跑时发现阶段不会因冷启动抖动而丢 skills。
+  const source = createMcpSkillSource({ servers: [{ ...fixtureConfig(), timeoutMs: 3000 }], ttlMs: 0 });
   try {
     const { skills } = await source.discover();
+    assert.ok(skills.length > 0, "discover 应返回 fixture skill");
     const slow = skills[0].actions.find((action) => action.name === "mcp.fixture.slow_tool")!;
     await assert.rejects(
-      () => slow.execute({ ms: 3000 }, { ownerUserId: OWNER, threadId: "t-1", runId: "r-1" }),
+      () => slow.execute({ ms: 10_000 }, { ownerUserId: OWNER, threadId: "t-1", runId: "r-1" }),
       (error: unknown) => {
         assert.ok(error instanceof AgentUncertainActionError, `实际错误：${String(error)}`);
         assert.match(error.message, /超时/u);

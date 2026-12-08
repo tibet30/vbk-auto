@@ -1,5 +1,7 @@
 import { persistReconciledPhase, settleReconciledDispatches } from "../../application/product-reconciled-phase.js";
 import { getVbkRequestPage } from "../../infrastructure/vbk-request-page.js";
+import { fetchTourInfoId } from "../../automation/ctrip/itinerary-api/steps.js";
+import { logWarn } from "../../../shared/log-timestamp.js";
 import type { MainIpcContext } from "../../ipc/context.js";
 import { approvalForRun } from "../integration-gates.js";
 import { reconcileAgentShell } from "../integration-reconcile.js";
@@ -72,6 +74,26 @@ function resetRejectedReviewState(review: ItineraryReviewUnlockState): Itinerary
   };
 }
 
+/**
+ * 行程录入在完全没有审核解锁状态时的权威回读：远端行程关联列表为空，才证明本轮在发出任何写请求前失败、没有形成草稿。
+ * 审核提交总会留下解锁状态，那条路径不调用这里：缺少可信标记时必须保持停止，不请求平台。
+ */
+async function remoteItineraryDraftAbsent(
+  context: MainIpcContext, product: ProductDetail, productId: string | number,
+): Promise<boolean> {
+  try {
+    // 换号或未登录时列表同样可能为空，不能拿一份看不到该产品的读数放开不确定写入。
+    const login = await context.browser.status(true);
+    const account = login.loginAccount?.trim() || login.accountName?.trim();
+    if (!login.loggedIn || !account || (product.vbkAccount && product.vbkAccount !== account)) return false;
+    const page = await getVbkRequestPage(context.browser);
+    return (await fetchTourInfoId(page, String(productId))).emptyAssociation === true;
+  } catch (error) {
+    logWarn("[agent] 行程关联列表回读失败，保持不可重试", error instanceof Error ? error.message : String(error));
+    return false;
+  }
+}
+
 /** Keep uncertain-write recovery out of the Agent wiring entry point. */
 export function reconcileUncertainAgentWrite(context: MainIpcContext): ReconcileUncertainWrite {
   return async (localProductId, uncertain) => context.productWorkflows.runVbkPageExclusive(async () => {
@@ -87,6 +109,10 @@ export function reconcileUncertainAgentWrite(context: MainIpcContext): Reconcile
           context.db.saveItineraryReviewUnlockState(resetRejectedReviewState(review));
         }
         settleReconciledDispatches(context.db, localProductId, "itinerary");
+      } else if (!review && current?.productId && await remoteItineraryDraftAbsent(context, current, current.productId)) {
+        settleReconciledDispatches(context.db, localProductId, "itinerary");
+        return { reconciled: false, retryable: true,
+          message: "已只读核对 VBK 行程关联列表为空，确认上一轮在写入前失败、未形成任何远端草稿，可重新录入。" };
       }
       return itinerary;
     }

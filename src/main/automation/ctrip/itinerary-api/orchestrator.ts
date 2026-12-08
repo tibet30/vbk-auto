@@ -48,13 +48,40 @@ import { linkedVersionId, linkedVersionSummary, isUnsubmittedAuditStatus, writab
 import { readProductForm } from "../../../../shared/product-form.js";
 import { isPrivateTourProduct } from "../../../../shared/product-form.js";
 import { approvedFormalDraftSource, assertCreatedDraftRelation } from "./draft-source.js";
-import { WriteNotDispatchedError } from "../../automation.main/automation.main.errors.js";
+import { AutomationCancelledError, NonAdvisableAutomationError, WriteNotDispatchedError } from "../../automation.main/automation.main.errors.js";
+import { classifyPlatformFailure } from "../../../application/platform-operation-service.js";
+
+/** 第一个写请求派发前的网络/协议失败：平台零写入，归一成 WriteNotDispatched，避免误判成「写入结果不明」。 */
+function writeNotYetDispatched(error: unknown): boolean {
+  if (error instanceof NonAdvisableAutomationError || error instanceof AutomationCancelledError) return false;
+  if ((error as { uncertainWrite?: boolean })?.uncertainWrite) return false;
+  const kind = classifyPlatformFailure(error instanceof Error ? error : new Error(String(error)));
+  return kind === "network_failure" || kind === "protocol_failure";
+}
 
 export async function ensureItineraryApi(
   page: ApiPage,
   product: { itinerary: ProductItineraryDay[]; operations?: ProductOperations; productId?: string | number; sales?: unknown },
   productId: string,
   options: { readOnlyBeforeWrite?: boolean } = {},
+): Promise<ItineraryApiResult> {
+  const dispatch = { wrote: false };
+  try {
+    return await ensureItineraryApiImpl(page, product, productId, options, dispatch);
+  } catch (error) {
+    if (!dispatch.wrote && !options.readOnlyBeforeWrite && writeNotYetDispatched(error)) {
+      throw new WriteNotDispatchedError(`VBK 行程录入在发出任何写请求前失败（平台零写入，可安全重试）：${error instanceof Error ? error.message : String(error)}`);
+    }
+    throw error;
+  }
+}
+
+async function ensureItineraryApiImpl(
+  page: ApiPage,
+  product: { itinerary: ProductItineraryDay[]; operations?: ProductOperations; productId?: string | number; sales?: unknown },
+  productId: string,
+  options: { readOnlyBeforeWrite?: boolean },
+  dispatch: { wrote: boolean },
 ): Promise<ItineraryApiResult> {
   if (!Array.isArray(product?.itinerary) || !product.itinerary.length) {
     throw new Error("行程数组为空，无法走接口保存。");
@@ -152,6 +179,8 @@ export async function ensureItineraryApi(
   });
   const initialProjection = projectDraftWrite(tourDailyDescriptions);
   logInfo("[vbk-itinerary-draft] before-check", { productId, projection: initialProjection });
+  // 第一个写请求（checkTourDaily saveType=2 会在平台创建草稿版本）即将派发：此后失败按既有安全边界处理。
+  dispatch.wrote = true;
   let checkedRelation: Record<string, unknown> | undefined;
   const checkedDraft = await checkTourDailyStep(
     page,

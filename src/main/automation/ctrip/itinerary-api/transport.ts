@@ -9,6 +9,9 @@
  *   - 统一注入 "x-tt-core" 头；
  *   - 统一捕获 Ack=Failure 抛错；
  *   - 测试时只替换 postSoa 或 page.evaluate 一处即可拦截全部 6 个 endpoint。
+ *
+ * postSoa 退避重试仅覆盖「服务端明确未接受写入」的情形：HTTP 401/403 与会话未登录对所有端点安全；
+ * 「返回无效 JSON」（疑似平台瞬时网关页）只对 READ_ONLY_QUERY_ENDPOINTS 的只读查询重试，写入端点结果不明不得重发。
  */
 
 import { vbkSessionRequest, type VbkReferrerPolicy } from "../../../infrastructure/vbk-session-request.js";
@@ -20,6 +23,12 @@ export const CHECK_TOUR_DAILY_URL = "https://online.ctrip.com/restapi/soa2/15638
 export const CALC_TOUR_SCORE_URL = "https://online.ctrip.com/restapi/soa2/20049/calculateTourInfoScore";
 export const SAVE_TOUR_DAILY_URL = "https://online.ctrip.com/restapi/soa2/20049/saveTourDailyDetail.json";
 export const SAVE_TOUR_INFO_URL = "https://online.ctrip.com/restapi/soa2/15638/saveProductTourInfo";
+
+const READ_ONLY_QUERY_ENDPOINTS = new Set<string>([
+  GET_TOUR_INFO_LIST_URL,
+  GET_TOUR_DAILY_URL,
+  GET_DAILY_TEMPLATE_URL,
+]);
 
 export const SOHEAD = {
   cid: "",
@@ -102,9 +111,14 @@ export async function postSoa<TBody extends Record<string, unknown>>(
         referrerPolicy: options.referrerPolicy,
       });
     } catch (error) {
-      if (!/失败：HTTP (?:401|403)(?:\D|$)/.test(error instanceof Error ? error.message : String(error))) throw error;
+      const message = error instanceof Error ? error.message : String(error);
+      const authRejected = /失败：HTTP (?:401|403)(?:\D|$)/.test(message);
+      const transientReadParse = /返回无效 JSON/.test(message) && READ_ONLY_QUERY_ENDPOINTS.has(endpoint);
+      if (!authRejected && !transientReadParse) throw error;
       if (attempt === 3) {
-        throw new Error(`${label}连续 3 次被会话鉴权拒绝；服务端未接受写入，可在登录态恢复后安全重试。`);
+        throw new Error(authRejected
+          ? `${label}连续 3 次被会话鉴权拒绝；服务端未接受写入，可在登录态恢复后安全重试。`
+          : `${label}连续 3 次返回无效 JSON（疑似平台瞬时网关异常）；请稍后重试。`);
       }
       await new Promise<void>((resolve) => setTimeout(resolve, attempt * 300));
       continue;

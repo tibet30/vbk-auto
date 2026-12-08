@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { OVERSEAS_CLAUSE_ALTERNATIVES, saveStructuredProductClauses } from "../../src/main/automation/ctrip/clauses-api.js";
 import { resolveClauseIds } from "../../src/main/automation/ctrip/structured-clause-items.js";
+import { readFileSync } from "node:fs";
+import { DEFAULT_SELECTED_CLAUSE_IDS } from "../../src/main/automation/ctrip/clauses-api.js";
 import { noPageClauseClient } from "./structured-clauses.test-helpers.js";
 
 const idsOf = (saved: Map<number, any[]>, tab: number) => (saved.get(tab) ?? []).map(item => item.clauseItemId);
@@ -14,6 +16,7 @@ test("境外条款包缺少境内必选条款时，改选出境模板的同语�
   assert.ok(idsOf(saved, 2).includes(1121));
   assert.ok(!idsOf(saved, 2).includes(1120));
   assert.ok(!idsOf(saved, 4).includes(478));
+  assert.ok(!idsOf(saved, 4).includes(642));
   const visa = saved.get(2)?.find(item => item.clauseItemId === 613);
   assert.equal(visa?.elementDtos.find((element: any) => element.componentCode === "outboundvisacontent")?.value, "俄罗斯");
 });
@@ -33,4 +36,17 @@ test("条款既不在条款包里也没有声明替代时仍报缺少必选条�
   assert.deepEqual(resolveClauseIds(types, 1120, OVERSEAS_CLAUSE_ALTERNATIVES), []);
   assert.deepEqual(resolveClauseIds(types, 999999, OVERSEAS_CLAUSE_ALTERNATIVES), [999999]);
   assert.deepEqual(resolveClauseIds(types, 1082, OVERSEAS_CLAUSE_ALTERNATIVES), [1082]);
+});
+
+test("真实出境条款包里，每个默认条款要么存在、要么有出境替代，没有登记的境内独有条款就失败", () => {
+  const recorded = JSON.parse(readFileSync(new URL("../fixtures/overseas-clause-package-ids.json", import.meta.url), "utf8")) as { tabs: Record<string, number[]> };
+  const unresolved: string[] = [];
+  for (const [tab, defaults] of Object.entries(DEFAULT_SELECTED_CLAUSE_IDS)) {
+    const types = [{ clauseTypeId: Number(tab), clauseItemDtos: recorded.tabs[tab]!.map((clauseItemId) => ({ clauseItemId })), containers: [] }];
+    for (const id of defaults) {
+      const resolved = resolveClauseIds(types, id, OVERSEAS_CLAUSE_ALTERNATIVES);
+      if (resolved.some((candidate) => !recorded.tabs[tab]!.includes(candidate))) unresolved.push(`页签 ${tab} 条款 ${id}`);
+    }
+  }
+  assert.deepEqual(unresolved, [], "这些默认条款在出境条款包里不存在且没有登记替代，保存时会报「VBK 条款包缺少必选条款」");
 });

@@ -193,7 +193,7 @@ export async function structureDailyRoute(args: {
   return undefined;
 }
 
-function readStored(product: Record<string, unknown>): DailyRouteStructure | undefined {
+export function readStored(product: Record<string, unknown>): DailyRouteStructure | undefined {
   const diagnostics = product.diagnostics;
   const raw = diagnostics && typeof diagnostics === "object" && !Array.isArray(diagnostics)
     ? (diagnostics as Record<string, unknown>).dailyRouteStructure

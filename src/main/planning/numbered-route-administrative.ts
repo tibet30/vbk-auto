@@ -3,6 +3,7 @@ import { withRouteRequirements } from '../../shared/route-requirement-context.js
 import type { ProductDetail } from '../../shared/contracts.js';
 import { hasCompletePoi, requiresItineraryPoi } from '../../shared/itinerary-activity-kind.js';
 import { toPlatformShortLocationName } from '../../shared/location-short-name.js';
+import { countryNameFromProvince, countryNamesMatch } from '../../shared/destination-region.js';
 import { hasCompleteNumberedRoute } from './numbered-route-constraints.js';
 import { extractLockedConstraints } from '../agent/prompt-helpers.js';
 import { classifyItineraryInputMode } from './itinerary-input-contract.js';
@@ -41,9 +42,10 @@ export async function normaliseNumberedRouteAdministrativeNodes(detail: ProductD
     return payloads.get(name)!;
   };
   // 景点转交通只认县级以上；周庄、乌镇这类镇名景点不能被转走。
-  const queryDistrict = async (name: string) => exactRouteAdministrativeDistrict(await queryPayload(name), name);
+  const country = overseasCountryOf(basic.province);
+  const queryDistrict = async (name: string) => exactRouteAdministrativeDistrict(await queryPayload(name), name, undefined, { country });
   // 路线锚点可用唯一乡镇（川主寺镇），它只证明当天经过的县与州。
-  const queryAnchor = async (name: string) => exactRouteAdministrativeDistrict(await queryPayload(name), name, undefined, { allowTown: true });
+  const queryAnchor = async (name: string) => exactRouteAdministrativeDistrict(await queryPayload(name), name, undefined, { allowTown: true, country });
   for (const day of itinerary) {
     const line = raw.split(/[\n\r]/).find(line => new RegExp(`^\\s*${day.day}\\s*[-、:：.]`).test(line));
     const route = locked.itineraryOrder.find(row => row.day === Number(day.day))?.spots
@@ -77,10 +79,18 @@ export async function normaliseNumberedRouteAdministrativeNodes(detail: ProductD
   return converted.length || locations.length || previousLocations?.length ? { itinerary, converted, locations } : undefined;
 }
 
+function overseasCountryOf(province: unknown): string | undefined {
+  const country = countryNameFromProvince(province);
+  return country && !country.startsWith('中国') ? country : undefined;
+}
+
 export function exactRouteAdministrativeDistrict(payload: Json, name: string, province?: string,
-  options: { allowTown?: boolean } = {}): Json | undefined {
+  options: { allowTown?: boolean; country?: string } = {}): Json | undefined {
   const districts: Json[] = Array.isArray(payload.districts) ? payload.districts : [];
-  const inProvince = (item: Json) => Number(item.districtId) > 0
+  const inCountry = (item: Json) => !options.country || (Array.isArray(item.parents) && item.parents.some((parent: Json) =>
+    /^country$/i.test(String(parent.districtType))
+    && countryNamesMatch(countryNameFromProvince(parent.districtName), options.country)));
+  const inProvince = (item: Json) => Number(item.districtId) > 0 && inCountry(item)
     && Array.isArray(item.parents) && item.parents.some((parent: Json) => /^(?:province|municipality)$/i.test(String(parent.districtType))
       && (!province || toPlatformShortLocationName(parent.districtName) === toPlatformShortLocationName(province)));
   const matches = districts.filter(item => inProvince(item)

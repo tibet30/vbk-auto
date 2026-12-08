@@ -20,6 +20,7 @@ import { isItineraryTransferName } from "../../../shared/itinerary-transfer-name
 import { supportArrangementType } from "../../../shared/itinerary-support-arrangements.js";
 import { hasVerifiedRouteAdministrativeNode } from "../../../shared/route-administrative-nodes.js";
 import { isProductAdministrativeRouteName } from "../../../shared/product-administrative-route-name.js";
+import { storedPlaceNodeNames } from "../daily-route-place-nodes.js";
 import { hasCompletePoi } from "../../../shared/itinerary-activity-kind.js";
 import { poiResearchTaskNames } from "../../../shared/poi-research-tasks.js";
 import { experienceNameKey, isIndependentItineraryExperience } from '../../../shared/independent-itinerary-experience.js';
@@ -187,6 +188,7 @@ export function isDeletableAdministrativeLocation(product: ProductDetail, value:
   if (isProductAdministrativeRouteName(product.product, value)) return true;
   const compact = value.replace(/\s+/g, "");
   if (!compact) return false;
+  if (storedPlaceNodeNames(product.product, day).has(compact)) return true;
   const basic = asRecord(product.product.basicInfo);
   const operations = asRecord(product.product.operations);
   const trafficLine = asRecord(operations?.trafficLine);

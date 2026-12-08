@@ -37,12 +37,13 @@ export const REQUIRED_CLAUSE_IDS = {
  * 按此表改用同语义的出境条款；空数组表示该模板没有对应条款，直接不选。
  *   3014 持证中文导游 → 3025 当地普通话导游服务
  *   1120 个人消费及超重行李 → 1121 出入境个人物品、超重行李与个人消费
- *   478 境内须知，出境模板无对应条款
+ *   478、642 境内须知，出境模板无对应条款
  */
 export const OVERSEAS_CLAUSE_ALTERNATIVES: Readonly<Record<number, readonly number[]>> = {
   [REQUIRED_CLAUSE_IDS.mandarinGuide]: [3025],
   [REQUIRED_CLAUSE_IDS.excessBaggageAndPersonalExpenses]: [1121],
   478: [],
+  642: [],
 };
 
 /**

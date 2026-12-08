@@ -122,7 +122,8 @@ export function routeLocationBlockers(product: Json): Array<{ label: string; det
       // 规则判不了、由 AI 在硬门内裁决的绑定：当前原路线下的凭证就是地域证据。
       if (hasCurrentPoiAdjudication(product, Number(day.day), spot.name, spot.poiId)) continue;
       const locations = routeLocationsForSpot(product, day, spot.name);
-      const crossProvince = province && spot.province && toPlatformShortLocationName(spot.province) !== province;
+      const crossProvince = province && spot.province
+        && ![spot.province, spot.country].some(region => toPlatformShortLocationName(region) === province);
       const receipts = product.diagnostics?.routeLocations;
       const hadRouteEvidence = (Array.isArray(receipts) ? receipts : []).some((node: RouteLocationEvidence) => node?.day === Number(day.day));
       // 未落在有序路线上的「看点」没有相邻锚点，只能用同省 + 原文点名作证；

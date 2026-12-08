@@ -1,5 +1,6 @@
 // 境外景点的地域硬门：境外候选没有省级节点，核对平台给的国家是否就是产品目的地，再用平台坐标核对离当天已绑定景点的距离；译名取舍交给 AI 裁决。
 import type { PoiSuggestCandidate } from "../../shared/contracts.js";
+import { countryNameFromProvince } from "../../shared/destination-region.js";
 import { isChinaCountryName } from "../../shared/location-short-name.js";
 import { ROUTE_CORRIDOR_RADIUS_KM, corridorDistanceKm, geoPoint } from "../../shared/route-corridor.js";
 
@@ -16,7 +17,8 @@ export function isOverseasCandidate(candidate: PoiSuggestCandidate): boolean {
 
 function productPlaceNames(product: Record<string, unknown>, context?: Scope): string[] {
   const basic = isRecord(product.basicInfo) ? product.basicInfo : {};
-  return [context?.destinationCity, context?.province, basic.destination, basic.destinationCity, basic.meetingCity, basic.province]
+  return [context?.destinationCity, context?.province, basic.destination, basic.destinationCity, basic.meetingCity, basic.province,
+    countryNameFromProvince(text(basic.province)), countryNameFromProvince(text(context?.province))]
     .map(text).filter((value) => value.length >= 2);
 }
 

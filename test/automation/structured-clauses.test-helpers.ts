@@ -27,7 +27,7 @@ export function noPageClauseClient(
         };
       } else if (endpoint.endsWith("getClausePackage")) {
         const persisted = saved.get(tab);
-        const overseasIds: Record<number, number | null> = { 3014: 3025, 1120: 1121, 478: null };
+        const overseasIds: Record<number, number | null> = { 3014: 3025, 1120: 1121, 478: null, 642: null };
         const ids = DEFAULT_SELECTED_CLAUSE_IDS[tab as keyof typeof DEFAULT_SELECTED_CLAUSE_IDS]
           .map((id): number | null => optional.overseasTemplate && id in overseasIds ? overseasIds[id]! : id)
           .filter((id): id is number => id !== null)

@@ -24,6 +24,7 @@ import { isProductAdministrativeRouteName } from '../../shared/product-administr
 import { toPlatformShortLocationName } from '../../shared/location-short-name.js';
 import { explicitOvernightName } from "../../shared/explicit-overnight-name.js";
 import { structuredOvernightName } from "./daily-route-structure.js";
+import { storedPlaceNodeNames } from "./daily-route-place-nodes.js";
 import { constraintUserIdea } from "../../shared/product-idea-optimization.js";
 
 type JsonObject = Record<string, unknown>;
@@ -94,7 +95,9 @@ function projectDay(args: {
   const routeNames = [...args.row.spots, ...(args.row.unorderedSpots ?? [])];
   // 行政落脚点（「重庆万州」）、接送/住宿服务名（「返程」「万州送站」）与
   // 相邻天共享的起终点（「延吉」「哈尔滨」）没有可绑定 POI，不能投影成景点。
+  const structuredPlaces = storedPlaceNodeNames(args.product, args.row.day);
   const placeNames = routeNames.filter((name) => !isTravelService(name)
+    && !structuredPlaces.has(name.replace(/\s+/gu, ""))
     && !isProductAdministrativeRouteName(args.product, name)
     && supportArrangementType({ name }) === undefined
     && !isItineraryTransferName(name)

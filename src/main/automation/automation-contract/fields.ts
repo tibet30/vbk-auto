@@ -26,6 +26,7 @@ import { usesPlatformHotelRules, validPlatformHotelRules, platformHotelRulesRequ
 import { hasSatisfiedVehicleResource } from "../../../shared/research-task-satisfaction.js";
 import { productNeedsVehicleResource, requiresGuide, supportsSmallGroupSettings } from "../../../shared/product-form.js";
 import {
+  hasBoundItineraryPoi,
   hasValidCoverPoMeta,
   hasValidItinerary,
   hasValidPresentationRecommendations,
@@ -150,6 +151,14 @@ export const VBK_PRODUCT_FIELDS: readonly VbkFieldContract[] = [
     source: "ai-planning",
     detail: "需保存有效图库封面或人工封面；运营占位图仅可用于未提审草稿。",
     check: hasValidCoverPoMeta,
+  },
+  {
+    path: "itinerary",
+    label: "国家景区（景点 POI）",
+    phase: "basic",
+    source: "ai-planning",
+    detail: "VBK 基本信息的国家景区与产品主标题至少需要 1 个已绑定 POI 的景点；当前行程没有任何已绑定 POI，请手动绑定一个景点 POI，或把行程里的景点改为 VBK 里能查到的真实景点。",
+    check: hasBoundItineraryPoi,
   },
   // itinerary 阶段
   {

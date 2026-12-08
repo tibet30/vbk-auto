@@ -106,6 +106,13 @@ export function hasValidItinerary(product: Record<string, unknown>): boolean {
   return true;
 }
 
+/** VBK 基本信息与主标题至少要有一个已绑定 POI 的景点；行程里还没有任何景点时不重复要求。 */
+export function hasBoundItineraryPoi(product: Record<string, unknown>): boolean {
+  const spots = (asArray(product.itinerary) ?? []).flatMap((day) => asArray(asObject(day)?.spots) ?? []);
+  if (!spots.length) return true;
+  return spots.some((spot) => Number(asObject(spot)?.poiId) > 0);
+}
+
 export function hasValidBasicInfoText(product: Record<string, unknown>): boolean {
   const basic = asObject(product.basicInfo);
   if (!basic) return false;

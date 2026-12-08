@@ -5,8 +5,10 @@ import { decidePreparationAction, type PreparationDirectedAction } from "./prepa
 import { preparationActionRepeatsOnNoProgress } from "../planning/preparation/policy.js";
 import { evaluatePreparationCompletion } from "../planning/preparation-completion.js";
 import { manualPoiInput, unmatchedCanonicalPoiSlots, type ManualPoiSlot } from "./core-preparation-poi-input.js";
+import { inputProbeDecision, type InputProbeDecision } from "./core-preparation-input-probe.js";
 
 export type PreparationLoopDecision =
+  | Exclude<InputProbeDecision, { kind: "pause" }>
   | { kind: "execute"; action: PreparationDirectedAction }
   | { kind: "askPoiInput"; action: PreparationDirectedAction; input: NonNullable<ReturnType<typeof manualPoiInput>> }
   | { kind: "askHotelInput"; action: PreparationDirectedAction; questions: AgentQuestion[] }
@@ -23,6 +25,8 @@ export function nextPreparationLoopDecision(
   }
   const product = deps.preparationProduct?.(snapshot.localProductId);
   if (!product) return { kind: "model" };
+  const probe = inputProbeDecision(deps, product, snapshot);
+  if (probe) return probe;
   const action = decidePreparationAction(product, snapshot);
   if (!action) return { kind: "model" };
   const events = eventsSinceLatestUser(snapshot);

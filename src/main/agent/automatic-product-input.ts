@@ -9,6 +9,7 @@ export function isAutomaticProductInputRun(deps: AgentCoreDependencies, snapshot
 
 /** Product draft choices are delegated to AI; access and final approval remain external facts. */
 export function canAutomaticallyAnswerProductQuestion(question: AgentQuestion): boolean {
+  if (question.id.startsWith("inputProbe:")) return false;
   // Hotel recovery labels may quote a query error mentioning CAPTCHA; that is
   // still a resource strategy question, rather than a request for credentials.
   if (/^hotel\d+$/.test(question.id) && /住宿.*(?:未取得|未完成)/.test(question.label)) return true;

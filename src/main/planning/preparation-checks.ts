@@ -6,6 +6,7 @@ import { commercialGaps } from "./preparation-checks/commercial.js";
 import { itineraryCopyGaps, recommendationQualityGaps } from "./preparation-checks/copy.js";
 import { resourceGaps } from "./preparation-checks/resources.js";
 import { trafficGaps } from "./preparation-checks/traffic.js";
+import { inputProbeGaps } from "./input-probe/gaps.js";
 
 export type { PreparationGap } from "../../shared/contracts-preparation.js";
 export { classifyReadinessIssue } from "./preparation-checks/classification.js";
@@ -21,6 +22,7 @@ export const POST_APPROVAL_DETERMINISTIC: readonly PostApprovalDeterministicItem
 export function extraPreparationGaps(product: Record<string, unknown>, detail?: ProductDetail): PreparationGap[] {
   return [
     ...foundationGaps(product),
+    ...inputProbeGaps(product),
     ...commercialGaps(product),
     ...itineraryCopyGaps(detail),
     ...recommendationQualityGaps(product),

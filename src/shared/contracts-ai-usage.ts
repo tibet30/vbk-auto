@@ -12,6 +12,7 @@ export type AiUsageSource =
   | "planning.composeItinerary"
   | "planning.estimateVehicleCost"
   | "planning.resolvePoiName"
+  | "planning.resolveCity"
   | "chat.reply"
   | "chat.regenerate"
   | "automation.disambiguate"

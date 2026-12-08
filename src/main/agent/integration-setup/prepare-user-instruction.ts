@@ -8,6 +8,7 @@ import { preparationItineraryRecovery } from "../preparation-itinerary-recovery.
 import { removeConfirmedDomesticShortPoiRisk } from "../domestic-short-poi-removal.js";
 import { automationBlockedByPoiRisk, reopenAutomationAfterPoiRemoval } from "../../automation/automation.main/poi-removal-reopen.js";
 import { restoreExplicitOperatorDeletion, restoreExplicitAlternativeSlots } from "./restore.js";
+import { applyInputProbeAnswers } from "./input-probe.js";
 
 type Selection = Parameters<NonNullable<AgentCoreDependencies["prepareUserInstruction"]>>[2];
 
@@ -18,7 +19,8 @@ export function prepareUserInstruction(
   const { db, emitProduct } = context;
     let current = db.getProduct(localProductId);
     if (!current) throw productNotFound(localProductId);
-    let preparationRecovered = false;
+    let preparationRecovered = applyInputProbeAnswers(context, localProductId, selection);
+    if (preparationRecovered) current = db.getProduct(localProductId) ?? current;
     const receiptProduct = structuredClone(current.product);
     if (restoreExplicitOperatorDeletion(receiptProduct, content)) {
       current = context.productMutations.commands.mergeChanges(localProductId, current, receiptProduct, 'user', {

@@ -40,6 +40,7 @@ import { needsTrafficLineBackfill } from "../automation/traffic-line-backfill.js
 import { isPreparationRun } from "./preparation-run.js";
 import { runQueuedApprovedWorkflow } from "./queued-approved-workflow.js";
 import { prepareUserInstruction } from "./integration-setup/prepare-user-instruction.js";
+import { probeInputsForProduct } from "./integration-setup/input-probe.js";
 import { reconcileUncertainAgentWrite } from "./integration-setup/reconcile-uncertain-write.js";
 import { handoffWizardStageRetry, prepareWizardStageRetry } from "./integration-setup/wizard-stage-retry.js";
 import { countryNameCityFields } from "../../shared/destination-region.js";
@@ -59,6 +60,7 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
     externalAgentActionsEnabled: context.externalAgentActionsEnabled,
     safeStartupLocalPreparationReady: (localProductId) => readiness(localProductId).ready,
     preparationProduct: (localProductId) => db.getProduct(localProductId),
+    probeInputs: (localProductId) => probeInputsForProduct(context, localProductId),
     requiresCompletionVerification: (id, snapshot) => isPreparationRun(snapshot)
       && (!(db.getProduct(id)?.status === "draft_saved" && db.getProduct(id)?.productId)
         || snapshot.events.some(event => event.runId === snapshot.run?.id && event.data?.changedApprovalRecovery === true)),

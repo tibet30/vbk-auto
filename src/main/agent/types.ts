@@ -121,6 +121,7 @@ export interface AgentCoreDependencies {
   requiresCompletionVerification?(localProductId: string, snapshot: AgentSnapshot): boolean;
   /** Current persisted product for bounded deterministic preparation steps. */
   preparationProduct?(localProductId: string): ProductDetail | undefined;
+  probeInputs?(localProductId: string): Promise<string[]>;
   reconcileUncertainWrite?(localProductId: string, uncertain: { toolCallId: string; message: string }): Promise<{ reconciled: boolean; retryable?: boolean; message?: string }>;
   approvalPrecondition?(
     localProductId: string,

@@ -52,6 +52,33 @@ export class AgentTurnLoop {
           this.snapshots.save(before);
           break;
         }
+        if (preparation.kind === "probeInputs") {
+          this.snapshots.event(before, "status", "正在向 VBK 只读探测接团城市与住宿城市是否可用。", { inputProbeFingerprint: preparation.fingerprint }, token.runId);
+          this.snapshots.save(before);
+          const probed = await this.deps.probeInputs!(id).then((notices) => ({ notices }), (error: unknown) => {
+            if (error instanceof Error) return { skipped: error.message, notices: [] as string[] };
+            throw error;
+          });
+          const after = this.snapshots.load(id);
+          if ("skipped" in probed) {
+            logWarn("[agent] input probe skipped", probed.skipped);
+            this.snapshots.event(after, "status", `输入探测暂不可用，已跳过：${probed.skipped}`, { inputProbeFingerprint: preparation.fingerprint, inputProbeSkipped: true }, token.runId);
+          }
+          for (const notice of probed.notices) this.snapshots.event(after, "status", notice, { inputProbeAutoFix: true }, token.runId);
+          this.snapshots.save(after);
+          continue;
+        }
+        if (preparation.kind === "askInputProbe") {
+          const call: AgentToolCall = { id: this.id(), name: "ask_user", arguments: { questions: preparation.questions } };
+          this.snapshots.event(before, "tool_call", call.name, {
+            toolCallId: call.id, name: call.name, arguments: call.arguments, index: 0, count: 1,
+            inputProbeInput: true, inputProbeFingerprint: preparation.fingerprint,
+          }, token.runId);
+          this.snapshots.save(before);
+          const outcome = await this.toolRunner.execute(id, call, token);
+          if (outcome !== "continue") break;
+          continue;
+        }
         if (preparation.kind === "execute") {
           const call: AgentToolCall = { id: this.id(), name: preparation.action.name, arguments: preparation.action.arguments };
           this.snapshots.event(before, "status", `自动推进本地准备：${preparation.action.node}`, {

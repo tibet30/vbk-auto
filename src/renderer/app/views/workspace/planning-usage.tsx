@@ -18,6 +18,7 @@ const SOURCE_LABELS: Record<string, string> = {
   "planning.composeItinerary": "行程编排",
   "planning.estimateVehicleCost": "用车估价",
   "planning.resolvePoiName": "POI 纠正",
+  "planning.resolveCity": "城市归一",
   "chat.reply": "对话微调",
   "chat.regenerate": "字段重生成",
   "automation.disambiguate": "下拉消歧",

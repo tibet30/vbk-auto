@@ -19,6 +19,8 @@ export type AIPromptEntry =
   | "MiniMax.diagnoseAutomationFailure"
   | "MiniMax.disambiguateOption"
   | "MiniMax.proposePoiNames"
+  | "MiniMax.pickVbkCity"
+  | "MiniMax.splitPlaceName"
   | "MiniMax.regenerateSubtitle"
   | "MiniMax.generateItineraryDayTitles"
   | "MiniMax.generateDailyRouteStructure"

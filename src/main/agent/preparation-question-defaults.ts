@@ -18,6 +18,7 @@ function firstOrdinaryOption(question: AgentQuestion): string | undefined {
  * Keep genuine, product-changing ambiguity visible to the operator.
  */
 export function automaticPreparationAnswer(question: AgentQuestion): string | string[] | undefined {
+  if (question.id.startsWith("inputProbe:")) return undefined;
   const text = `${question.id} ${question.label}`.replace(/\s+/g, "");
 
   if (/出发地|pickupCity/i.test(text)) {

@@ -54,7 +54,7 @@ export function createQueryReplay(fixture: RegressionFixture, provider: Provider
           durationMs: 0, ctx: { ...EMPTY_VBK_SESSION_CONTEXT } };
       }
       const listFields: Record<string, string> = { suggestPoi: 'poiList', suggestAirport: 'airports',
-        suggestTrainStation: 'trainStations', searchResourceGroup: 'resourceGroups' };
+        suggestTrainStation: 'trainStations', searchResourceGroup: 'resourceGroups', suggestDepartureCity: 'cities' };
       const field = listFields[endpoint.split('/').at(-1)!];
       if (!field) return missing(endpoint);
       const recording = provider.native.find(row => row.endpoint === endpoint

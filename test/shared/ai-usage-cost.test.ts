@@ -17,6 +17,19 @@ test("lookupAiTokenRateCny 识别 MiniMax-M3 与大小写变体", () => {
   assert.equal(lookupAiTokenRateCny("unknown-model"), null);
 });
 
+test("lookupAiTokenRateCny 识别 MiniMax-M4 刊例价", () => {
+  const rate = lookupAiTokenRateCny("MiniMax-M4");
+  assert.ok(rate);
+  assert.equal(rate.inputPerMillion, 5);
+  assert.equal(rate.outputPerMillion, 20);
+  assert.equal(rate.cachedPerMillion, 0.3);
+  // 1M in + 1M out = 5 + 20 = 25
+  assert.equal(
+    estimateAiUsageCostCny({ model: "MiniMax-M4", inputTokens: 1_000_000, outputTokens: 1_000_000 }),
+    25,
+  );
+});
+
 test("estimateAiUsageCostCny MiniMax-M3 按刊例价折算", () => {
   // 1M in + 1M out = 2.1 + 8.4 = 10.5
   assert.equal(

@@ -107,6 +107,7 @@ test("工作区允许 MiniMax 官方模型互切，动态模型仍须逐模型�
   const minimaxSettings = { ...workspaceSettings, hasMiniMaxKey: true };
   assert.equal(canQuickSwitchAiModel(minimaxSettings, "minimax", "MiniMax-M3", null), true);
   assert.equal(canQuickSwitchAiModel(minimaxSettings, "minimax", "MiniMax-M3.1-Flash", null), true);
+  assert.equal(canQuickSwitchAiModel(minimaxSettings, "minimax", "MiniMax-M4", null), true);
   assert.equal(canQuickSwitchAiModel(minimaxSettings, "minimax", "unknown-minimax-model", null), false);
   assert.equal(canQuickSwitchAiModel(workspaceSettings, "minimax", "MiniMax-M3.1-Flash", null), false);
 });

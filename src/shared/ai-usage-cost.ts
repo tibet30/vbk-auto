@@ -23,6 +23,13 @@ const MINIMAX_M3_STANDARD: AiTokenRateCny = {
   cachedPerMillion: 0.42,
 };
 
+/** M4 旗舰（2026-12-03 上线）：platform.minimaxi.com 国内刊例 ¥5 / ¥20 / ¥0.30，无折扣档。 */
+const MINIMAX_M4_STANDARD: AiTokenRateCny = {
+  inputPerMillion: 5,
+  outputPerMillion: 20,
+  cachedPerMillion: 0.3,
+};
+
 const MINIMAX_M27: AiTokenRateCny = {
   inputPerMillion: 2.1,
   outputPerMillion: 8.4,
@@ -31,6 +38,7 @@ const MINIMAX_M27: AiTokenRateCny = {
 
 /** 模型名（大小写不敏感）→ 人民币刊例价。 */
 export const AI_TOKEN_RATES_CNY: Readonly<Record<string, AiTokenRateCny>> = {
+  "minimax-m4": MINIMAX_M4_STANDARD,
   "minimax-m3": MINIMAX_M3_STANDARD,
   "minimax-m2.7": MINIMAX_M27,
   "minimax-m2.7-highspeed": {

@@ -50,7 +50,7 @@ test("MiniMax 自动返回官方模型目录，不请求不存在的 /models 接
   });
 
   assert.equal(fetchCalled, false);
-  assert.deepEqual(result.models.map((model) => model.id), ["MiniMax-M3", "MiniMax-M3.1-Flash"]);
+  assert.deepEqual(result.models.map((model) => model.id), ["MiniMax-M4", "MiniMax-M3", "MiniMax-M3.1-Flash"]);
 });
 
 test("刷新可沿用本地已保存密钥，并给出可恢复的鉴权错误", async () => {

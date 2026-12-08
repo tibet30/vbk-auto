@@ -54,6 +54,7 @@ test("只接受应用支持的 AI 提供商", () => {
 test("提供商预设可按值稳定查找", () => {
   assert.equal(AI_PROVIDER_PROFILES.length, 2);
   assert.deepEqual(aiProviderProfile("minimax").modelOptions?.map((option) => option.value), [
+    "MiniMax-M4",
     "MiniMax-M3",
     "MiniMax-M3.1-Flash",
   ]);
@@ -64,8 +65,10 @@ test("提供商预设可按值稳定查找", () => {
     "claude-fable-5",
   ]);
   assert.equal(aiModelOption("deepseek", "claude-fable-5")?.label, "Claude Fable 5");
+  assert.equal(aiModelOption("minimax", "MiniMax-M4")?.label, "MiniMax M4");
   assert.equal(aiModelOption("minimax", "MiniMax-M3.1-Flash")?.label, "MiniMax M3.1 Flash");
   assert.equal(isSupportedAiModel("minimax", "MiniMax-M3.1-Flash"), true);
+  assert.equal(isSupportedAiModel("minimax", "MiniMax-M4"), true);
   assert.equal(isSupportedAiModel("deepseek", "claude-fable-5"), true);
   assert.equal(isSupportedAiModel("deepseek", "made-up-model"), false);
 });
@@ -78,6 +81,7 @@ test("对话模型选择器列出内置模型、当前动态模型和配置状�
     hasDeepSeekKey: true,
   });
   assert.deepEqual(choices.map(({ provider, value, configured, active }) => ({ provider, value, configured, active })), [
+    { provider: "minimax", value: "MiniMax-M4", configured: true, active: false },
     { provider: "minimax", value: "MiniMax-M3", configured: true, active: false },
     { provider: "minimax", value: "MiniMax-M3.1-Flash", configured: true, active: false },
     { provider: "deepseek", value: "new-model", configured: true, active: true },

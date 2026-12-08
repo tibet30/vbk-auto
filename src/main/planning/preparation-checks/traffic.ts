@@ -1,7 +1,7 @@
 import type { PreparationGap } from "../../../shared/contracts-preparation.js";
 import { normaliseTrafficLineConfig } from "../../../shared/contracts-traffic-line.js";
 import { explicitlyDeclinesTrafficLine } from "../../../shared/traffic-line-intent.js";
-import { trafficLinePlanMatchesExplicitCities } from "../../../shared/traffic-line-user-endpoints.js";
+import { trafficLinePlanMatchesEndpoints } from "../../../shared/traffic-line-user-endpoints.js";
 import { asObject } from "./common.js";
 
 export function trafficGaps(product: Record<string, unknown>): PreparationGap[] {
@@ -19,7 +19,7 @@ export function trafficGaps(product: Record<string, unknown>): PreparationGap[] 
   if (traffic?.enabled) {
     const available = new Set(traffic.availability?.availableVariants ?? []);
     const confirmed = traffic.variants.length > 0 && traffic.variants.every((variant) => available.has(variant));
-    if (!traffic.availability || !confirmed || !trafficLinePlanMatchesExplicitCities(product, traffic.availability.endpointPlan)) {
+    if (!traffic.availability || !confirmed || !trafficLinePlanMatchesEndpoints(product, traffic.availability.endpointPlan)) {
       gaps.push({
         code: "traffic", label: "大交通端点可用性核验",
         detail: "已启用大交通时，必须核验用户指定抵达和离开城市的当前端点；旧城市核验不能用于确认方案，同城不得被推断为不可售。",

@@ -37,7 +37,7 @@ import {
 } from "./readback.js";
 import type { TrafficLinePage } from "./client.js";
 import { preflightTrafficLineEndpoints, resolveTrainReplacementEndpoints } from "./endpoints.js";
-import { trafficLinePlanMatchesExplicitCities } from "../../../../shared/traffic-line-user-endpoints.js";
+import { trafficLinePlanMatchesEndpoints } from "../../../../shared/traffic-line-user-endpoints.js";
 import { ensureHotelResourceApi } from "../hotel-resource-api.js";
 import { trafficLineFailureProgress } from "./child-failure.js";
 import { trafficSkipReason } from "../../../../shared/traffic-skip-reason.js";
@@ -90,7 +90,7 @@ export async function ensureTrafficLineApi(
   });
   if (!targets.length) return { enabled: true, children: [], skipped };
   const persistedEndpoints = endpointPlanCanWrite(options.endpointPlan, targets.map((target) => target.variant))
-    && trafficLinePlanMatchesExplicitCities(options.product ?? {}, options.endpointPlan)
+    && trafficLinePlanMatchesEndpoints(options.product ?? {}, options.endpointPlan)
     ? structuredClone(options.endpointPlan)
     : null;
   let endpoints: import("../../../../shared/contracts-traffic-line.js").TrafficLineEndpointPlan;

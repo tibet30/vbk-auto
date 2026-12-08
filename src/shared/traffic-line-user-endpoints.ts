@@ -28,10 +28,13 @@ export function explicitTrafficLineCities(product: Record<string, unknown>): Cit
   };
 }
 
-export function trafficLinePlanMatchesExplicitCities(product: Record<string, unknown>, plan: Cities | undefined): boolean {
+export function trafficLinePlanMatchesEndpoints(product: Record<string, unknown>, plan: Cities | undefined): boolean {
   const cities = explicitTrafficLineCities(product);
-  return (!cities.arrivalCity || cities.arrivalCity === toPlatformShortLocationName(plan?.arrivalCity))
-    && (!cities.departureCity || cities.departureCity === toPlatformShortLocationName(plan?.departureCity));
+  const destination = toPlatformShortLocationName(text(record(product.basicInfo).destinationCity));
+  const arrival = cities.arrivalCity || destination;
+  const departure = cities.departureCity || destination;
+  return (!arrival || arrival === toPlatformShortLocationName(plan?.arrivalCity))
+    && (!departure || departure === toPlatformShortLocationName(plan?.departureCity));
 }
 
 function record(value: unknown): Record<string, unknown> {

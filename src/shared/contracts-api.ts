@@ -1,63 +1,35 @@
 import type {
-  CreateProductInput,
-  ProductIdeaOptimizationRequest,
-  ProductIdeaOptimizationResult,
-  AiConnectionTestInput,
-  AiModelListInput,
-  AiModelListResult,
-  AiRegenerateField,
-  CtripLibraryPlaceCandidate,
-  CtripLibraryPlaceSearchResult,
-  CtripLibrarySearchResult,
-  LoginAccountsSnapshot,
-  ManualReviewFieldInput,
-  ConnectionTest,
-  ManualUploadCoverMeta,
-  VbkLoginStatus,
-  OperationLogPage,
-  OperationLogQuery,
-  OperationLogExportResult,
-  RuntimeLogCaptureInput,
-  PoiSuggestDetailResult,
-  PoiSuggestLogContext,
-  ProductDetail,
-  ProductReadiness,
-  ProductSummary,
-  ProductWorkflowTask,
-  Settings,
-  AppUpdateState,
-  SystemNotificationResult,
-  VehicleResourceMatch,
-  HotelResourceMatch,
-  AccountFixedInfo,
-  AccountFixedInfoField,
-  AccountFixedInfoFieldKey,
-  AccountFixedInfoValue,
+  CreateProductInput, ProductDetail, ProductReadiness,
+  ProductSummary, ProductWorkflowTask, ManualReviewFieldInput,
+
+  ProductIdeaOptimizationRequest, ProductIdeaOptimizationResult, AiConnectionTestInput,
+  AiModelListInput, AiModelListResult, AiRegenerateField,
+
+  CtripLibraryPlaceCandidate, CtripLibraryPlaceSearchResult, CtripLibrarySearchResult,
+  PoiSuggestDetailResult, PoiSuggestLogContext,
+
+  LoginAccountsSnapshot, VbkLoginStatus, AccountFixedInfo,
+  AccountFixedInfoField, AccountFixedInfoFieldKey, AccountFixedInfoValue,
   ProviderContactCard,
-  MemoryFilter,
-  MemoryInput,
-  MemoryMaintenanceResult,
-  MemoryMaintenanceSettings,
-  MemoryPatch,
-  MemorySaveResult,
-  UserMemory,
-  MemoryMaintenanceState,
+
+  ManualUploadCoverMeta, VehicleResourceMatch, HotelResourceMatch,
+
+  Settings, AppUpdateState, SystemNotificationResult,
+  ConnectionTest,
+
+  OperationLogPage, OperationLogQuery, OperationLogExportResult,
+  RuntimeLogCaptureInput,
+
+  MemoryFilter, MemoryInput, MemoryMaintenanceResult,
+  MemoryMaintenanceSettings, MemoryMaintenanceState, MemoryPatch,
+  MemorySaveResult, UserMemory,
 } from "./contracts-types.js";
-import type {
-  TibetPlatformReferenceResult,
-  TibetServiceStatusSummary,
-  TibetServiceTokenSnapshot,
-} from "./contracts-service-token.js";
+import type { TibetPlatformReferenceResult, TibetServiceStatusSummary, TibetServiceTokenSnapshot } from "./contracts-service-token.js";
 import type { PlanningRunResult } from "./contracts-planning/output.js";
 import type { PlanningGenerationState, PlanningMajorStage, PlanningModule } from "./contracts-planning.js";
 import type { AgentDisplaySnapshot, AgentHistoryPage, AgentInputResponse, AgentApprovalResponse, AgentIllegalKeywordRepairInput } from "./contracts-agent.js";
 import type { AgentWorkspaceApi } from "./contracts-agent-workspace.js";
-import type {
-  AppAuthAccountsSnapshot,
-  AppAuthCaptcha,
-  AppAuthLoginInput,
-  AppAuthStatus,
-} from "./contracts-auth.js";
+import type { AppAuthAccountsSnapshot, AppAuthCaptcha, AppAuthLoginInput, AppAuthStatus } from "./contracts-auth.js";
 
 export type WorkflowTaskRetryMode = "from_error" | "from_start";
 /**

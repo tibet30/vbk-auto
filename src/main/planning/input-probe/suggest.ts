@@ -1,6 +1,6 @@
 // 为核验不过的城市输入生成修改建议：从用户原文里出现的地名向 VBK 查询，只保留产品所在国家内的城市。
 import { constraintUserIdea } from "../../../shared/product-idea-optimization.js";
-import { countryNamesMatch, countryNameFromProvince, isChinaMainlandProvinceName } from "../../../shared/destination-region.js";
+import { isChinaMainlandProvinceName, isOverseasPlaceName, provinceIncludesCountry, provinceIsCountryNames } from "../../../shared/destination-region.js";
 import { toPlatformShortLocationName } from "../../../shared/location-short-name.js";
 import { mergedDailyRouteSources } from "../../agent/daily-route-source.js";
 import type { InputProbeCity, InputProbeRemote, InputProbeSubject, InputProbeSuggestion } from "./types.js";
@@ -30,8 +30,8 @@ export function routeKeywords(product: Json): string[] {
   return [...counts.entries()].sort((left, right) => right[1] - left[1]).map(([keyword]) => keyword).slice(0, MAX_KEYWORDS);
 }
 
-function sameCountry(city: InputProbeCity, country: string): boolean {
-  return !country || countryNamesMatch(city.countryName, country);
+function sameCountry(city: InputProbeCity, province: string): boolean {
+  return !province || provinceIncludesCountry(city.countryName, province);
 }
 
 function namesOf(city: InputProbeCity): string {
@@ -47,12 +47,11 @@ function leadingNames(keyword: string): string[] {
 export async function candidateCities(
   remote: InputProbeRemote, product: Json, province: string, exclude: string,
 ): Promise<InputProbeCity[]> {
-  const country = countryNameFromProvince(province);
   const excluded = toPlatformShortLocationName(exclude);
   const exact = new Map<number, InputProbeCity>();
   const prefixed = new Map<number, InputProbeCity>();
   const leading = new Map<number, InputProbeCity>();
-  const search = async (keyword: string) => (await remote.search(keyword)).filter((item) => sameCountry(item, country));
+  const search = async (keyword: string) => (await remote.search(keyword)).filter((item) => sameCountry(item, province));
   for (const keyword of routeKeywords(product)) {
     const target = toPlatformShortLocationName(keyword);
     const results = await search(keyword);
@@ -90,6 +89,30 @@ export function staySuggestions(day: number, cities: readonly InputProbeCity[]):
     label: `第 ${day} 天住宿城市改为${describe(city)}`,
     patch: { kind: "stayCity" as const, day, city: city.cityName },
   }));
+}
+
+/**
+ * 跨国行程建议：住宿/接团城市在 VBK 里唯一真实存在、但国家不在产品省份集合内时，
+ * 把那个国家加进产品省份（境外产品可多国）。只有候选唯一落在单一境外国家时才给，
+ * 多国歧义或该名字根本不在 VBK 时不给——避免把误解析的地名（如「上岛」）引到别国。
+ */
+export async function crossCountrySuggestion(
+  remote: InputProbeRemote, subject: InputProbeSubject, province: string,
+): Promise<InputProbeSuggestion | undefined> {
+  if (!provinceIsCountryNames(province)) return undefined;
+  const target = toPlatformShortLocationName(subject.value);
+  const results = await remote.search(subject.value);
+  const foreign = results.filter((city) =>
+    namesOf(city) === target && isOverseasPlaceName(city.countryName)
+    && !provinceIncludesCountry(city.countryName, province));
+  const countries = [...new Set(foreign.map((city) => city.countryName.trim()))];
+  if (countries.length !== 1) return undefined;
+  const country = countries[0]!;
+  const where = subject.day === undefined ? "接团城市" : `第 ${subject.day} 天住宿城市`;
+  return {
+    label: `产品省份加上「${country}」（${where}「${subject.value}」在${country}，按跨国行程处理）`,
+    patch: { kind: "addProvinceCountry", country },
+  };
 }
 
 /** 省份字段要写成的值：境内填城市实际所在的省份，境外只填国家。 */

@@ -5,6 +5,7 @@ import {
   uncertainItineraryReviewState,
   verifiedItineraryReviewState,
 } from "../../src/main/operations/itinerary-review-unlock-state.js";
+import { isValidationOnlyNormalizationMismatch } from "../../src/main/operations/itinerary-review-unlock-recovery.js";
 import type { ItineraryReviewUnlockState } from "../../src/shared/itinerary-review-unlock.js";
 
 test("manual unlock state stores only the safe mismatch fields", () => {
@@ -22,6 +23,26 @@ test("manual unlock state stores only the safe mismatch fields", () => {
   assert.equal(result.status, "uncertain");
   assert.deepEqual(result.digestMismatch, mismatch);
   assert.equal(JSON.stringify(result).includes("正文不得保存"), false);
+});
+
+test("checkTourDaily 注入 transportationShuttle 导致的 uncertain 可识别为平台规范化、能只读恢复", () => {
+  // 冰岛→挪威产品卡在 uncertain：digestMismatch 全是每条 info 的 transportationShuttle。
+  // 恢复白名单必须与内容摘要归一保持一致，否则卡住的产品无法只读核查恢复、只能停摆。
+  const digest = "c".repeat(64);
+  const shuttlePaths = Array.from({ length: 12 }, (_, i) =>
+    `$.tourDailyDescriptions[${Math.floor(i / 6)}].tourDailyInfos[${i % 6}].transportationShuttle`);
+  const base: ItineraryReviewUnlockState = {
+    localProductId: "local", status: "uncertain", attemptId: "attempt", productId: "83730911",
+    accountKey: "vbk_2405770", tourInfoId: "430507691671273487", beforeDigest: digest,
+    requestSteps: [], updatedAt: "now",
+    digestMismatch: { step: "审核校验", beforeDigest: digest, afterDigest: "d".repeat(64), paths: shuttlePaths },
+  };
+  assert.equal(isValidationOnlyNormalizationMismatch(base), true);
+  // 真实行程字段差异不得被当成平台规范化，仍判不可只读恢复。
+  assert.equal(isValidationOnlyNormalizationMismatch({
+    ...base,
+    digestMismatch: { ...base.digestMismatch!, paths: [...shuttlePaths, "$.tourDailyDescriptions[0].tourDailyInfos[0].description"] },
+  }), false);
 });
 
 test("readonly recovery preserves the exact uncertain workflow binding", () => {

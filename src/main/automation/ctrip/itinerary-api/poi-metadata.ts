@@ -2,6 +2,7 @@
 
 import { buildPoiSuggestRequest } from "../../../infrastructure/poi-suggest.js";
 import { vbkSessionRequest } from "../../../infrastructure/vbk-session-request.js";
+import { canonicalPoiName } from "./poi-name.js";
 import type { ApiPage } from "./transport.js";
 import type { ProductItineraryDay } from "./itinerary-transform.js";
 import { requiresItineraryPoi } from "../../../../shared/itinerary-activity-kind.js";
@@ -37,6 +38,7 @@ export async function enrichItineraryPoiMetadata(
     poiType: { key: number; name: string };
     ticketType: { key: number; name: string } | null;
     poiData: Record<string, unknown>;
+    canonicalName: string;
   }>();
   const enriched: ProductItineraryDay[] = [];
   for (const day of itinerary) {
@@ -72,10 +74,14 @@ export async function enrichItineraryPoiMetadata(
             ? { key: positiveInteger(match.ticketType?.key)!, name: String(match.ticketType?.name ?? "") }
             : null,
           poiData: { ...(match as Record<string, unknown>) },
+          // poiName 以 poiId 命中的 suggestPoi 权威名为准（去 BOM/零宽）：规划期快照名
+          // 可能已漂移（Stadion→Stadium），不归一则回读按精确名比对必然失败。
+          canonicalName: canonicalPoiName((match as Record<string, unknown>).poiName),
         };
         cache.set(poiId, metadata);
       }
-      spots.push({ ...spot, ...metadata });
+      const { canonicalName, ...fields } = metadata;
+      spots.push({ ...spot, ...fields, ...(canonicalName ? { poiName: canonicalName } : {}) });
     }
     enriched.push({ ...day, spots });
   }

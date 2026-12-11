@@ -15,6 +15,7 @@ import { assertCount, clickLocatorSnapshotOption, delay, getControlledDropdownOp
 import { matchDropdownOption, type Disambiguator } from "../../../dropdown-match.js";
 import { dismissDataRiskDialog } from "../../dialogs.js";
 import { logInfo } from "../../../../../shared/log-timestamp.js";
+import { splitProvinceLabels } from "../../../../../shared/destination-region.js";
 import type { VbkLocator, VbkPage } from "../../locator-types.js";
 import { SCENIC_SEARCH_TIMEOUT_MS } from "./constants.js";
 
@@ -154,21 +155,20 @@ export async function fillScenicAreaSpots(
   //     避免前一轮循环写入后遗漏的标签被新候选重复填入。
   // 已有 ≥ 3 个景点 → 不进入搜索/添加循环，原样返回。
   // 已有 N < 3 → 本次最多新增 (3 - N) 项，避免页面被填爆。
-  const provinceBaseNorm = normalizeCommittedLabel(
-    provinceLabel.replace(/(维吾尔自治区|壮族自治区|回族自治区|特别行政区|自治区|省|市)$/g, ""),
-  );
-  const provinceFullNorm = normalizeCommittedLabel(provinceLabel);
   const countryNorm = normalizeCommittedLabel("中国");
   // 省份在 VBK 中可能以多种形态出现：传入「陕西」时页面标签可能是「陕西」
   // 「陕西(中国)」「陕西（中国）」「陕西省(中国)」。必须主动追加"省 / 市"后缀
-  // 变体，仅靠括号判定会算「陕西(中国)」为景点。
+  // 变体，仅靠括号判定会算「陕西(中国)」为景点。境外多国时逐个国家都要排除。
   const provinceNameCandidates = new Set<string>();
-  for (const prov of [provinceBaseNorm, provinceFullNorm]) {
-    if (!prov) continue;
-    provinceNameCandidates.add(prov);
-    if (!/(维吾尔自治区|壮族自治区|回族自治区|特别行政区|自治区|省|市)$/.test(prov)) {
-      provinceNameCandidates.add(`${prov}省`);
-      provinceNameCandidates.add(`${prov}市`);
+  for (const oneLabel of splitProvinceLabels(provinceLabel)) {
+    const base = normalizeCommittedLabel(oneLabel.replace(/(维吾尔自治区|壮族自治区|回族自治区|特别行政区|自治区|省|市)$/g, ""));
+    for (const prov of [base, normalizeCommittedLabel(oneLabel)]) {
+      if (!prov) continue;
+      provinceNameCandidates.add(prov);
+      if (!/(维吾尔自治区|壮族自治区|回族自治区|特别行政区|自治区|省|市)$/.test(prov)) {
+        provinceNameCandidates.add(`${prov}省`);
+        provinceNameCandidates.add(`${prov}市`);
+      }
     }
   }
   const provinceShapes = new Set<string>();

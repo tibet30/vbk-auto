@@ -23,6 +23,17 @@ test('check8 新增的 AI 元数据不被误判为行程改写', () => {
   assert.deepEqual(itineraryContentDifferencePaths(original(), normalized()), []);
 });
 
+test('check8 给每条 tourDailyInfo 注入 transportationShuttle 不被误判为行程改写（无论注入空壳还是带值）', () => {
+  // 境外产品（冰岛→挪威）实跑：保存回读里 transportationShuttle 恒缺省，checkTourDaily 对每条
+  // tourDailyInfo 注入平台推算的接驳信息，旧逻辑把它当成"审核校验改写了已保存行程内容"而停下。
+  for (const injected of [{}, { shuttleType: 2, distance: 30, desc: '机场接驳' }, [] as unknown]) {
+    const value = original() as any;
+    for (const info of value.tourDailyDescriptions[0].tourDailyInfos) info.transportationShuttle = injected;
+    assert.equal(itineraryContentDigest(original()), itineraryContentDigest(value));
+    assert.deepEqual(itineraryContentDifferencePaths(original(), value), []);
+  }
+});
+
 test('忽略 AI 元数据后仍严格保护实际行程和同名未知字段', () => {
   const mutate = [
     (day: any) => { day.title = '换了一条路线'; },
@@ -37,6 +48,7 @@ test('忽略 AI 元数据后仍严格保护实际行程和同名未知字段', (
     (day: any) => { day.tourDailyInfos[0].tourDailyHotels = [{ hotel: { hotelId: 123, hotelName: '指定酒店' } }]; },
     (day: any) => { day.tourDailyInfos[0].isAiRcmdTitle = true; },
     (day: any) => { day.aiAdjustPoiDetailInfo = '未知位置'; },
+    (day: any) => { day.transportationShuttle = '未知位置'; },
   ];
   for (const change of mutate) {
     const value = normalized(); change(value.tourDailyDescriptions[0]);

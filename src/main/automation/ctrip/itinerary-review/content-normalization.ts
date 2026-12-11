@@ -69,6 +69,9 @@ export function canonicalItineraryContent(value: unknown, parentKey = "", path =
       if (/^\$\[\d+\]$/u.test(path) && ['isAiRcmdTitle', 'isEditAfterAi'].includes(key)) return false;
       if (/^\$\[\d+\]\.tourDailyInfos\[\d+\]\.tourDailyPois\[\d+\]$/u.test(path)
         && key === 'aiAdjustPoiDetailInfo') return false;
+      // checkTourDaily 会给每条 tourDailyInfo 注入平台推算的接驳信息 transportationShuttle；
+      // 我们从不写入该字段（保存回读里恒为空），它不改标题/绑定 POI/顺序/关系，排除出摘要。
+      if (/^\$\[\d+\]\.tourDailyInfos\[\d+\]$/u.test(path) && key === 'transportationShuttle') return false;
       if (GENERATED_REFERENCE_FIELDS.has(key)) return false;
       if (key === "useSegmentConfig" && Number(activeType?.key) !== 1) return false;
       if (PLATFORM_EMPTY_FIELDS.has(key) && isEmptyPlatformValue(item)) return false;

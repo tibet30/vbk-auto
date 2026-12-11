@@ -9,7 +9,7 @@ import { ensureResourceSegmentsDraftApi, getProductSegmentsApi, segmentsFromPayl
 import { finalizeParentResourceSegments } from "./resource-segment-finalization.js";
 import { buildPlatformHotelRule, platformHotelRuleMatches, platformHotelRuleFailureDetail } from "./hotel-rule-protocol.js";
 import { resolveHotelRuleRouteCities, resolveStayCityAliases } from './hotel-rule-cities.js';
-import { countryNameFromProvince, countryNamesMatch } from "../../../shared/destination-region.js";
+import { countryNameFromProvince, provinceIncludesCountry } from "../../../shared/destination-region.js";
 
 export async function ensurePlatformHotelRulesApi(page: any, input: any, productId: string, options: { draftOnly?: boolean } = {}) {
   const product = normalisePlatformHotelProduct(input);
@@ -81,7 +81,7 @@ export function assertHotelRulesLayout(payload: any, product: any, formalOnly = 
     const overseas = country !== "中国";
     const province = overseas ? "" : toPlatformShortLocationName(routeCity?.provinceName) || hotelRuleProvince(product, wanted.cityName, wanted.dayNumbers);
     if (toPlatformShortLocationName(base.destinationCity?.cityName) !== wantedCityName
-      || overseas && !countryNamesMatch(base.destinationCity?.countryName, country)
+      || overseas && !provinceIncludesCountry(base.destinationCity?.countryName, product.basicInfo?.province)
       || province && (toPlatformShortLocationName(base.destinationCity?.provinceName) !== province || base.destinationCity?.countryName !== "中国")
       || routeCity && Number(base.destinationCity?.cityId) !== Number(routeCity.cityId)
       || ["stayNights", "minStayNights", "maxStayNights"].some(key => Number(base[key]) !== wanted.nights))

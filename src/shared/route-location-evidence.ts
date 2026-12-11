@@ -1,5 +1,6 @@
 import { originalOvernightRoute } from './original-itinerary-route.js';
 import { toPlatformShortLocationName } from './location-short-name.js';
+import { isChinaMainlandProvinceName, provinceIncludesCountry } from './destination-region.js';
 import { orderedItineraryRoutePath } from './itinerary-route-path.js';
 import { hasOriginalPoiNameEvidence, withoutScenicSuffix } from './poi-original-route-identity.js';
 import { corridorDistanceKm, geoPoint, ROUTE_CORRIDOR_RADIUS_KM } from './route-corridor.js';
@@ -115,15 +116,24 @@ export function routeLocationsForKeyword(product: Json, keyword: string, dayNumb
 /** Runs again against saved facts, including mappings whose old research task was confirmed. */
 export function routeLocationBlockers(product: Json): Array<{ label: string; detail: string }> {
   const issues: Array<{ label: string; detail: string }> = [];
-  const province = toPlatformShortLocationName(product.basicInfo?.province);
+  const provinceRaw = String(product.basicInfo?.province ?? '').trim();
+  const province = toPlatformShortLocationName(provinceRaw);
+  // 境外产品省份可跨多国（冰岛、挪威）：此时省级等值比较无意义，按产品国家集合是否含景点国家判定。
+  const overseas = Boolean(provinceRaw) && !isChinaMainlandProvinceName(provinceRaw);
+  const withinProductRegion = (spot: Json) => overseas
+    ? provinceIncludesCountry(spot.country, provinceRaw)
+    : [spot.province, spot.country].some(region => toPlatformShortLocationName(region) === province);
   for (const day of Array.isArray(product.itinerary) ? product.itinerary : []) {
     for (const spot of Array.isArray(day?.spots) ? day.spots : []) {
       if (!spot?.poiId || !spot.poiName) continue;
       // 规则判不了、由 AI 在硬门内裁决的绑定：当前原路线下的凭证就是地域证据。
       if (hasCurrentPoiAdjudication(product, Number(day.day), spot.name, spot.poiId)) continue;
+      // 境外城市在 VBK 没有省级节点，省/市行政锚点与原路线证据都无从建立；
+      // 只要候选国家落在产品国家集合内，地域即按国家确证（同国距离越界由 POI
+      // 选取阶段的走廊门单独把关），不再要求本门永远无法满足的省级证据。
+      if (overseas && spot.country && withinProductRegion(spot)) continue;
       const locations = routeLocationsForSpot(product, day, spot.name);
-      const crossProvince = province && spot.province
-        && ![spot.province, spot.country].some(region => toPlatformShortLocationName(region) === province);
+      const crossProvince = province && spot.province && !withinProductRegion(spot);
       const receipts = product.diagnostics?.routeLocations;
       const hadRouteEvidence = (Array.isArray(receipts) ? receipts : []).some((node: RouteLocationEvidence) => node?.day === Number(day.day));
       // 未落在有序路线上的「看点」没有相邻锚点，只能用同省 + 原文点名作证；

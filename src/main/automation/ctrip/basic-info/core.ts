@@ -27,6 +27,7 @@ import {
   fillLocalTravelAgency,
   fillButlerContact,
 } from "./sections.js";
+import { splitProvinceLabels } from "../../../../shared/destination-region.js";
 import type { VbkLocator, VbkPage } from "../locator-types.js";
 import type { Disambiguator } from "../../dropdown-match.js";
 
@@ -63,7 +64,7 @@ export async function fillBasicInfo(
     : extra.keySpots;
   const preferredCountry = info.province && info.province.trim() ? "中国" : undefined;
   const cityContext = { disambiguator: extra?.disambiguator, product };
-  if (info.province) await fillScenicAreaProvince(page, info.province, cityContext);
+  for (const label of splitProvinceLabels(info.province)) await fillScenicAreaProvince(page, label, cityContext);
   const scenicSpotLogs = Array.isArray(extra?.scenicSpotLogs) ? extra.scenicSpotLogs : [];
   if (info.province && Array.isArray(keySpots) && keySpots.length) {
     await fillScenicAreaSpots(page, info.province, keySpots, scenicSpotLogs, cityContext);

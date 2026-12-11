@@ -114,7 +114,12 @@ export async function saveStructuredProductClauses(
       "text/plain;charset=UTF-8",
     );
     let items = helpers.format(clausePackage.clauseTypeDtos);
-    const outboundVisaIds = overseasCountry && tabEnum === 2 ? [requiredIds.outboundVisaExcluded] : [];
+    // 出境签证的国家以 VBK 自己算出的 visaInfos 为准：申根多国会归并成「申根国」，
+    // 而不是产品目的地国家。沿用省份推导出的国家名会被平台判为「途径国家签证未维护」。
+    // 只有出境产品才写这条条款：境内产品的 additionalInfoDto 也可能带 visaInfos，
+    // 按它写会把出境签证条款写进境内产品。
+    const visaCountryText = tabEnum === 2 && overseasCountry ? outboundVisaCountryText([central, clausePackage], overseasCountry) : "";
+    const outboundVisaIds = visaCountryText ? [requiredIds.outboundVisaExcluded] : [];
     const tabDefaultIds = [...(defaultSelectedClauseIds[tabEnum] ?? []), ...outboundVisaIds]
       .flatMap((id) => resolveClauseIds(clausePackage.clauseTypeDtos, id, OVERSEAS_CLAUSE_ALTERNATIVES));
     if (tabEnum === 1 && !isFreeTravel) {
@@ -143,7 +148,7 @@ export async function saveStructuredProductClauses(
       items = helpers.ensure(items, clausePackage.clauseTypeDtos, clauseItemId);
     }
     if (outboundVisaIds.length) {
-      items = helpers.setValue(items, requiredIds.outboundVisaExcluded, OUTBOUND_VISA_COUNTRY_COMPONENT, overseasCountry);
+      items = helpers.setValue(items, requiredIds.outboundVisaExcluded, OUTBOUND_VISA_COUNTRY_COMPONENT, visaCountryText);
     }
     if (tabEnum === 4) {
       for (const clauseItemId of OPTIONAL_NOTICE_CLAUSE_IDS) {
@@ -260,4 +265,25 @@ export async function saveStructuredProductClauses(
     savedTabs.push({ tabEnum, packageId, itemCount: items.length });
   }
   return { savedTabs };
+}
+
+/**
+ * 出境签证条款的国家文案取平台条款接口回传的 visaInfos：
+ * 申根多国（冰岛、挪威）会被平台归并成「申根国」，与产品单一目的地国家或省份集合都不同。
+ * 平台在 listProductClauses 的 centralDataDto 与 getClausePackage 的回传里都可能带这份信息，
+ * 两处都读，先取到的即为准；visaInfos 缺省时退回 visaCountries 的取值，
+ * 仍缺省才用调用方按省份推导的国家名兜底。
+ */
+function outboundVisaCountryText(sources: ReadonlyArray<ClauseRecord | undefined>, fallbackCountry: string): string {
+  for (const source of sources) {
+    const info = source?.additionalInfoDto;
+    if (!info || typeof info !== "object") continue;
+    const fromInfos = Array.isArray(info.visaInfos)
+      ? info.visaInfos.map((value: unknown) => String(value ?? "").trim()).filter(Boolean) : [];
+    if (fromInfos.length) return [...new Set(fromInfos)].join("、");
+    const fromCountries = info.visaCountries && typeof info.visaCountries === "object"
+      ? Object.values(info.visaCountries).map((value) => String(value ?? "").trim()).filter(Boolean) : [];
+    if (fromCountries.length) return [...new Set(fromCountries)].join("、");
+  }
+  return fallbackCountry.trim();
 }

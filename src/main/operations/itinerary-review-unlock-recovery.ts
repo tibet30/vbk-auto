@@ -16,7 +16,7 @@ const NORMALIZED_VALIDATION_PATHS = [
   /^\$\.tourDailyDescriptions\[\d+\]\.(?:isAiRcmdTitle|isEditAfterAi)$/u,
   /^\$\.tourDailyDescriptions\[\d+\]\.tourDailyInfos\[\d+\]\.tourDailyPois\[\d+\]\.aiAdjustPoiDetailInfo$/u,
   /^\$\.tourDailyDescriptions\[\d+\]\.(?:parentId|refId)$/u,
-  /^\$\.tourDailyDescriptions\[\d+\]\.tourDailyInfos\[\d+\]\.(?:parentId|refId|directionType|fixedProductsOnSale|pkgDepartureDate|sightRecommend|tourDailyCar|tourDailyDinner|tourDailyDismiss|tourDailyGather|transportation)$/u,
+  /^\$\.tourDailyDescriptions\[\d+\]\.tourDailyInfos\[\d+\]\.(?:parentId|refId|directionType|fixedProductsOnSale|pkgDepartureDate|sightRecommend|tourDailyCar|tourDailyDinner|tourDailyDismiss|tourDailyGather|transportation|transportationShuttle)$/u,
   /^\$\.tourDailyDescriptions\[\d+\]\.tourDailyInfos\[\d+\]\.useSegmentConfig$/u,
   /^\$\.tourDailyDescriptions\[\d+\]\.tourDailyInfos\[\d+\]\.takeoff(?:End)?Time\.key$/u,
   /^\$\.tourDailyDescriptions\[\d+\]\.tourDailyInfos\[\d+\]\.tourDailyPackage(?:Gather|Dismiss)List\[\d+\]\.(?:location|poi|rangeTemplateIds)$/u,

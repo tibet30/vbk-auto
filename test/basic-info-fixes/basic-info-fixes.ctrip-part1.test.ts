@@ -233,7 +233,7 @@ test("fillBasicInfo 按 VBK 产品信息页面从上到下录入已覆盖字段"
   const start = source.indexOf("export async function fillBasicInfo");
   const body = source.slice(start, source.indexOf("\nexport function stripIllegalKeywords", start));
   const anchors = [
-    ["国家景区", "fillScenicAreaProvince(page, info.province, cityContext)"],
+    ["国家景区", "await fillScenicAreaProvince(page,"],
     ["行程天数", "numberInputs.nth(0).fill"],
     ["副标题", 'fillById(page, "baseInfo.subName"'],
     ["供应商产品名称", '"baseInfo.providerProductName"'],

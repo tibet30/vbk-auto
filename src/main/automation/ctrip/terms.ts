@@ -1,5 +1,5 @@
 import { saveStructuredProductClauses } from "./clauses-api.js";
-import { countryNameFromProvince } from "../../../shared/destination-region.js";
+import { countryNamesFromProvince } from "../../../shared/destination-region.js";
 import { enrichItineraryPoiMetadata } from "./itinerary-api/poi-metadata.js";
 import { isExteriorOnlyVisit } from "./itinerary-api/visit-semantics.js";
 import type { VbkSessionRequestBrowser } from "../../infrastructure/vbk-session-request.js";
@@ -50,7 +50,14 @@ export async function fillAndSaveTerms(page: VbkSessionRequestBrowser, product: 
   });
 }
 
+/**
+ * 出境签证条款的兜底国家只取产品的主目的地国家（省份集合里的第一个国家），与 VBK
+ * 产品基本信息里的单一 destinationCountryName 对齐。境外产品可跨多国（冰岛、挪威），
+ * 但 VBK 产品的目的地国家只有一个；把整串「冰岛、挪威」写进费用包含-签证会因含产品国家
+ * 范围外的国家被平台判为「途径国家签证未维护」而拒绝保存。
+ * 平台回传的 visaInfos（申根多国归并成「申根国」）优先于这个兜底值。
+ */
 function overseasCountryOf(product: any): string {
-  const country = countryNameFromProvince(product.basicInfo?.province);
-  return country === "中国" ? "" : country;
+  const [country] = countryNamesFromProvince(product.basicInfo?.province);
+  return !country || country === "中国" ? "" : country;
 }

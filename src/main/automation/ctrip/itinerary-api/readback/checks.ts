@@ -14,6 +14,7 @@
 import { PLATFORM_HOTEL_DESCRIPTION } from "../../../../../shared/platform-hotel-rules.js";
 import type { VbkDailyUseCar } from "../../../../../shared/product-form.js";
 import type { ReadbackExpectations } from "../itinerary-transform.js";
+import { canonicalPoiName } from "../poi-name.js";
 import {
   hotelNameOf,
   hotelTierOf,
@@ -73,7 +74,7 @@ export function checkPois(dayLabel: string, expected: Array<{ poiId: number; poi
     if (actualId !== expPoi.poiId) {
       throw new Error(`${dayLabel} 第 ${idx + 1} 个景点 poiId 不一致：期望=${expPoi.poiId}，实际=${actualId}`);
     }
-    if (actualName !== expPoi.poiName) {
+    if (canonicalPoiName(actualName) !== canonicalPoiName(expPoi.poiName)) {
       throw new Error(
         `${dayLabel} 第 ${idx + 1} 个景点 poiName 不一致：期望=${JSON.stringify(expPoi.poiName)}，实际=${JSON.stringify(actualName)}`,
       );

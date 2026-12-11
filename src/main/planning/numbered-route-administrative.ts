@@ -3,7 +3,7 @@ import { withRouteRequirements } from '../../shared/route-requirement-context.js
 import type { ProductDetail } from '../../shared/contracts.js';
 import { hasCompletePoi, requiresItineraryPoi } from '../../shared/itinerary-activity-kind.js';
 import { toPlatformShortLocationName } from '../../shared/location-short-name.js';
-import { countryNameFromProvince, countryNamesMatch } from '../../shared/destination-region.js';
+import { countryNameFromProvince, provinceIncludesCountry } from '../../shared/destination-region.js';
 import { hasCompleteNumberedRoute } from './numbered-route-constraints.js';
 import { extractLockedConstraints } from '../agent/prompt-helpers.js';
 import { classifyItineraryInputMode } from './itinerary-input-contract.js';
@@ -81,7 +81,7 @@ export async function normaliseNumberedRouteAdministrativeNodes(detail: ProductD
 
 function overseasCountryOf(province: unknown): string | undefined {
   const country = countryNameFromProvince(province);
-  return country && !country.startsWith('中国') ? country : undefined;
+  return country && !country.startsWith('中国') ? String(province).trim() : undefined;
 }
 
 export function exactRouteAdministrativeDistrict(payload: Json, name: string, province?: string,
@@ -89,7 +89,7 @@ export function exactRouteAdministrativeDistrict(payload: Json, name: string, pr
   const districts: Json[] = Array.isArray(payload.districts) ? payload.districts : [];
   const inCountry = (item: Json) => !options.country || (Array.isArray(item.parents) && item.parents.some((parent: Json) =>
     /^country$/i.test(String(parent.districtType))
-    && countryNamesMatch(countryNameFromProvince(parent.districtName), options.country)));
+    && provinceIncludesCountry(parent.districtName, options.country)));
   const inProvince = (item: Json) => Number(item.districtId) > 0 && inCountry(item)
     && Array.isArray(item.parents) && item.parents.some((parent: Json) => /^(?:province|municipality)$/i.test(String(parent.districtType))
       && (!province || toPlatformShortLocationName(parent.districtName) === toPlatformShortLocationName(province)));

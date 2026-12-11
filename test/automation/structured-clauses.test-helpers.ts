@@ -6,7 +6,7 @@ import {
 export function noPageClauseClient(
   tamperReadback = false,
   childBookable = true,
-  optional: { omit?: number[]; tamperMinutes?: boolean; unselected?: number[]; overseasTemplate?: boolean } = {},
+  optional: { omit?: number[]; tamperMinutes?: boolean; unselected?: number[]; overseasTemplate?: boolean; visaInfos?: string[]; visaInfosOn?: "list" | "package"; visaClause?: boolean } = {},
 ) {
   const saved = new Map<number, any[]>();
   const savedUnbookingRules = new Map<number, any[]>();
@@ -18,7 +18,8 @@ export function noPageClauseClient(
       let data: any = {};
       const tab = body.tabEnum ?? body.testTab;
       if (endpoint.endsWith("listProductClauses")) {
-        data.centralDataDto = { testTab: tab, additionalInfoDto: { firstClassTypeIds: [tab] }, filterConditionDto: { pICategoryId: 1003 } };
+        const visaInfos = optional.visaInfos && optional.visaInfosOn !== "package" ? { visaInfos: optional.visaInfos } : {};
+        data.centralDataDto = { testTab: tab, additionalInfoDto: { firstClassTypeIds: [tab], ...visaInfos }, filterConditionDto: { pICategoryId: 1003 } };
         const holidayRule = savedUnbookingRules.get(tab)?.find((rule) => rule.isHoliday === "T");
         const standardRules = (savedUnbookingRules.get(tab) ?? []).filter((rule) => rule.isHoliday !== "T");
         data.unBookingContentDto = {
@@ -27,11 +28,12 @@ export function noPageClauseClient(
         };
       } else if (endpoint.endsWith("getClausePackage")) {
         const persisted = saved.get(tab);
+        if (optional.visaInfos && optional.visaInfosOn === "package") data.additionalInfoDto = { visaInfos: optional.visaInfos };
         const overseasIds: Record<number, number | null> = { 3014: 3025, 1120: 1121, 478: null, 642: null };
         const ids = DEFAULT_SELECTED_CLAUSE_IDS[tab as keyof typeof DEFAULT_SELECTED_CLAUSE_IDS]
           .map((id): number | null => optional.overseasTemplate && id in overseasIds ? overseasIds[id]! : id)
           .filter((id): id is number => id !== null)
-          .concat(optional.overseasTemplate && tab === 2 ? [613] : []);
+          .concat((optional.overseasTemplate || optional.visaClause) && tab === 2 ? [613] : []);
         const optionalItems = tab !== 4 ? [] : OPTIONAL_NOTICE_CLAUSE_IDS
           .filter((id) => !optional.omit?.includes(id))
           .map((id) => {

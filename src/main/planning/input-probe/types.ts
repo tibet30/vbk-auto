@@ -10,7 +10,8 @@ export interface InputProbeCity {
 export type InputProbePatch =
   | { kind: "anchorCity"; city: string }
   | { kind: "stayCity"; day: number; city: string }
-  | { kind: "province"; province: string };
+  | { kind: "province"; province: string }
+  | { kind: "addProvinceCountry"; country: string };
 
 export interface InputProbeSuggestion {
   label: string;
@@ -32,7 +33,7 @@ export interface InputProbeAutoFix {
   from: string;
   to: string;
   cityId?: number;
-  via: "suffix" | "ai";
+  via: "suffix" | "ai" | "crossCountry";
   patch: InputProbePatch;
 }
 

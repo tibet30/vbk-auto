@@ -88,6 +88,41 @@ export function countryNameFromProvince(value: Text): string {
   return raw.replace(COUNTRY_SUFFIX, "").trim() || raw;
 }
 
+/**
+ * 境外产品可跨多国（冰岛、挪威）：省份字段按分隔符拆成国家集合，各段复用单国推导。
+ * 入参已由 text() 去掉全部空白（含「俄罗斯 联邦」这类写法），分隔符里不再放空白，
+ * 否则「俄罗斯 联邦」会被拆成两个国家。
+ */
+const PROVINCE_COUNTRY_SEPARATORS = /[、，,；;／/｜|＋+]/u;
+
+export function countryNamesFromProvince(value: Text): string[] {
+  const raw = text(value);
+  if (!raw) return [];
+  if (isChinaMainlandProvinceName(raw)) return ["中国"];
+  const parts = raw.split(PROVINCE_COUNTRY_SEPARATORS).map((part) => part.trim()).filter(Boolean);
+  const names = parts.map(countryNameFromProvince).filter(Boolean);
+  return [...new Set(names)];
+}
+
+/** 城市国家是否落在产品的国家集合内（任一命中即算同国）。 */
+export function provinceIncludesCountry(cityCountry: Text, province: Text): boolean {
+  return countryNamesFromProvince(province).some((country) => countryNamesMatch(cityCountry, country));
+}
+
+/** 省份字段是否已是一个或多个公认国家名（而非写成州名、别称）：决定可否按「跨国追加国家」处理。 */
+export function provinceIsCountryNames(value: Text): boolean {
+  const countries = countryNamesFromProvince(value);
+  return countries.length > 0 && countries.every((country) => isOverseasPlaceName(country));
+}
+
+/** 省份字段按分隔符拆成标签（不做国家归一）：境外多国时逐个录入，境内单省原样返回。 */
+export function splitProvinceLabels(value: Text): string[] {
+  const raw = text(value);
+  if (!raw) return [];
+  const parts = raw.split(PROVINCE_COUNTRY_SEPARATORS).map((part) => part.trim()).filter(Boolean);
+  return parts.length ? [...new Set(parts)] : [raw];
+}
+
 /** 国家名宽松比对：允许「泰」与「泰国」这类简写差异，但「中国」必须完全相等。 */
 export function countryNamesMatch(actual: Text, expected: Text): boolean {
   const left = text(actual);

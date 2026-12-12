@@ -1,7 +1,9 @@
+// 通过携程销售控制接口创建产品壳并回读核验。
+import { saleControlSmallGroup } from "./small-group-api.js";
 import { PRODUCT_FORM_LABELS } from "../../constants.js";
 import { vbkSessionRequest, type VbkSessionRequestBrowser } from "../../../infrastructure/vbk-session-request.js";
 import { assertVbkAckSuccess } from "../../../infrastructure/vbk-response-error.js";
-import { supportsSmallGroupSettings, type ProductForm } from "../../../../shared/product-form.js";
+import type { ProductForm } from "../../../../shared/product-form.js";
 import { matchSaleControlContract } from "./contract-match.js";
 import { getProductBaseInfoApi } from "../basic-info/api.js";
 import { fetchCurrentUserInfo } from "../../../infrastructure/current-user.js";
@@ -62,8 +64,6 @@ async function resolveBrand(page: VbkSessionRequestBrowser, state: Json, vendorI
   const presetId = Number(record(state.initProductBrandDto).brandId ?? record(state.unformatProductBrandDto).brandId);
   const matches = presetId > 0 ? brands.filter((brand) => Number(brand.brandId) === presetId) : brands;
   if (!matches.length) throw new Error("VBK 线路品牌查询未返回可用候选");
-  // 新建页没有品牌预选 ID；平台返回顺序就是该账号“线路品牌”下拉顺序，
-  // 与历史 UI 逻辑的首个可用项一致。将实际 brandId 写入请求并在创建后回读。
   return matches[0];
 }
 
@@ -71,7 +71,6 @@ function enabledChinaChannels(state: Json): { names: string[]; regions: Json[] }
   const regions = list(state.regionDistributionChannelDtos);
   const china = regions.find((item) => item.region === "CN");
   if (!china) throw new Error("VBK 销售控制缺少 CN 分销区域配置");
-  // 与官方私家团新建页的默认渠道一致，父渠道 merchants 也需要保留。
   const defaultChannels = new Set(["ctripshop", "bestone", "youtripshop", "bestoneb2b", "tripsystem", "ctrip", "merchants", "routine108"]);
   const names = list(china.distributionChannels)
     .map((channel) => String(channel.channelName ?? ""))
@@ -96,7 +95,6 @@ function formOf(product: Json): ProductForm {
   return value;
 }
 
-/** 创建销售控制产品壳并通过 getProductBaseInfo 回读，不触碰页面 DOM。 */
 export async function configureProductShellApi(
   page: VbkSessionRequestBrowser,
   product: Json,
@@ -108,15 +106,13 @@ export async function configureProductShellApi(
   if (!Number.isInteger(vendorId) || vendorId <= 0) throw new Error("VBK 销售控制缺少合法 vendorId");
   const form = formOf(product);
   const businessContext = await resolveCreateBusinessContext(page, vendorId, form);
-  // 合同类别按地域切分（境内/出境），出境账号没有「境内*」类别；
-  // 由匹配函数按产品目的地先选地域，再要求合同唯一。
   const matched = matchSaleControlContract(list(state.contractDtos), product, form);
   const { contract, category, pattern } = matched;
   const [brand, channels] = await Promise.all([
     resolveBrand(page, state, vendorId),
     Promise.resolve(enabledChinaChannels(state)),
   ]);
-  const maxGroupSize = Math.min(Math.max(Number(record(product.sales).maxGroupSize) || 8, 1), 9);
+  const smallGroup = saleControlSmallGroup({ ...record(product.sales), productForm: form });
   const dto: Json = {
     contractId: Number(contract.contractId),
     saleMode: String(contract.saleMode ?? "P"),
@@ -132,7 +128,6 @@ export async function configureProductShellApi(
     },
     priceInputType: 1,
     distributionChannels: channels.names,
-    // 软件使用携程资源配置；官方私家团的新建请求使用 P。
     maintainType: "P",
     inputLocale: "zh-CN",
     isExtendToStay: "F",
@@ -141,12 +136,9 @@ export async function configureProductShellApi(
     regions: ["CN"],
     tags: [],
     isSecKill: "F",
-    joinPurchasePlaza: supportsSmallGroupSettings(form) ? "T" : "F",
-    ...(supportsSmallGroupSettings(form) ? { maxSmallGroupSize: maxGroupSize } : {}),
+    ...smallGroup.fields,
     isPerformanceProduct: "F",
   };
-  // 写请求发出前先落一个可持久化的意图标记：只有标记存在时，后续失败才允许
-  // 认定“可能已在远端创建”，从而拒绝自动重复创建。
   await onCreateIntent?.();
   const saved = await post(page, "saveSaleControlInfo", {
     id: String(vendorId),
@@ -163,21 +155,17 @@ export async function configureProductShellApi(
     || Number(sale.brandId) !== dto.brandId) {
     throw new Error("VBK 销售控制创建后远端回读不一致");
   }
-  if (supportsSmallGroupSettings(form)
-    && (sale.joinPurchasePlaza !== "T" || Number(sale.maxSmallGroupSize) !== maxGroupSize)) {
+  if (!smallGroup.matches(sale)) {
     throw new Error("VBK 拼小团设置创建后远端回读不一致");
   }
   return productId;
 }
 
-/** Read-only recovery after the shell ID was persisted but creation readback was interrupted. */
 export async function verifyExistingProductShellApi(page: VbkSessionRequestBrowser, product: Json, productId: string): Promise<void> {
   const state = await loadSaleControlCreateState(page);
   const form = formOf(product);
   const readback = await getProductBaseInfoApi(page, productId);
   const sale = record(readback.saleControlInfo);
-  // 回读校验按远端实际写入的类别/形态 ID 反查合同，不依赖境内/出境名称；
-  // 否则出境产品会被固定名的境内类别判成“回读不一致”。
   const categoryId = Number(sale.productCategoryID ?? sale.productCategoryId);
   const patternId = Number(sale.productPatternID ?? sale.productPatternId);
   const matches = list(state.contractDtos).filter(contract =>
@@ -187,9 +175,8 @@ export async function verifyExistingProductShellApi(page: VbkSessionRequestBrows
   if (matches.length !== 1 || !(Number(sale.brandId) > 0)) {
     throw new Error("已有产品壳销售控制回读不一致，不能继续录入。");
   }
-  const maxGroupSize = Math.min(Math.max(Number(record(product.sales).maxGroupSize) || 8, 1), 9);
-  if (supportsSmallGroupSettings(form)
-    && (sale.joinPurchasePlaza !== "T" || Number(sale.maxSmallGroupSize) !== maxGroupSize)) {
+  const smallGroup = saleControlSmallGroup({ ...record(product.sales), productForm: form });
+  if (!smallGroup.matches(sale)) {
     throw new Error("已有产品壳拼小团设置回读不一致，不能继续录入。");
   }
 }

@@ -1,13 +1,6 @@
-/**
- * 右侧审查面板（review-summary）主组件：
- *  - 头部（视图切换：cards / json）；
- *  - 卡片视图：基础信息 + 行程 + 风险 + 交通线，必要时替换为生成骨架；
- *  - JSON 视图：实时显示 product JSON + 复制按钮；
- *  - 任务 footer：当前激活任务的核查 / 资源组匹配交互。
- *
- * 拆分后保留所有外部 import 路径不变（仍通过 ../review-summary.tsx 访问）；
- * 内部使用 ActiveTaskFooter / GeneratingSkeleton 由同目录子文件提供。
- */
+// 组合产品规划审核界面与各模块操作。
+
+import { ReviewSmallGroup } from "./small-group.js";
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -48,7 +41,6 @@ export interface ReviewSummaryProps {
   expandedDayIndexes: Set<number>;
   setExpandedDayIndexes: Dispatch<SetStateAction<Set<number>>>;
   vbkLoggedIn: boolean;
-  /** 当前登录的 VBK 账号名（来自 vbkLogin.accountName），用于管家联系人默认值与状态引导。 */
   currentAccountName?: string | null;
   basicInfoDraft?: Record<string, string>;
   setBasicInfoDraft?: Dispatch<SetStateAction<Record<string, string>>>;
@@ -78,7 +70,6 @@ export interface ReviewSummaryProps {
   onDeletePoiIssue: (target: import("../../../../../shared/poi-issue-delete.js").PoiIssueDeleteTarget, name: string) => Promise<void>;
 }
 
-/** 统计产品 JSON 对象顶层键的数量，给运营一个结构直觉；不会递归整个树。 */
 function countTopLevelKeys(value: unknown): number {
   if (!value || typeof value !== "object" || Array.isArray(value)) return 0;
   return Object.keys(value as Record<string, unknown>).length;
@@ -138,8 +129,6 @@ export function AppWorkspaceReviewSummary({
     } else setChanged([]);
     previous.current = { id: product.id, value: product.product };
   }, [product.id, product.product]);
-  // 默认走卡片视图；切到 JSON 实时数据是「主动要求看」，不是默认体验。
-  // 每次切换产品都强制回到卡片视图，避免进入新产品后还是 JSON 视图造成迷惑。
   const [viewMode, setViewMode] = useState<SummaryViewMode>("cards");
   const [copyState, setCopyState] = useState<"idle" | "copied">("idle");
   const [itineraryCollapsed, setItineraryCollapsed] = useState(false);
@@ -168,7 +157,6 @@ export function AppWorkspaceReviewSummary({
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(jsonText);
       } else {
-        // 回退方案：临时 textarea + execCommand，主要应对无 secure context 的环境。
         const textarea = document.createElement("textarea");
         textarea.value = jsonText;
         textarea.style.position = "fixed";
@@ -185,8 +173,6 @@ export function AppWorkspaceReviewSummary({
     }
   };
 
-  // AI 正在生成且 itinerary 为空时（产品刚创建、AI 第一版还未返回），
-  // 整个右侧卡片区展示"生成中"骨架，避免显示空产品的就绪度报错。
   const isProductEmpty = !product.product
     || !Array.isArray((product.product as Record<string, unknown>).itinerary)
     || ((product.product as Record<string, unknown>).itinerary as unknown[]).length === 0;
@@ -196,8 +182,6 @@ export function AppWorkspaceReviewSummary({
   const showPartialGeneration = (planningGenerating || planningPartial) && !isProductEmpty;
   const showTaskFooter = viewMode === "cards" && !isGenerating;
 
-  // 「基础信息」模块所需的全部 prop 都已从父级传进来才渲染；任何一个缺失时
-  // 退化到旧的"未挂载"路径，避免新模块意外接管部分功能。
   const basicInfoReady = Boolean(
     basicInfoDraft
     && setBasicInfoDraft
@@ -233,7 +217,7 @@ export function AppWorkspaceReviewSummary({
             <GeneratingSkeleton />
           ) : (
             <div className={styles.scroll}>
-              {/* 基础信息：紧凑表单，紧贴在「每日行程」上方。 */}
+              <ReviewSmallGroup key={`${product.id}:${String((product.product.sales as Record<string, unknown> | undefined)?.operatorSplitGroup)}`} product={product} disabled={loading || isGenerating} />
               {basicInfoReady && basicInfoDraft && setBasicInfoDraft && basicInfoSaving !== undefined && basicInfoErrors && loadButlerDefault && basicInfoServicePhone !== undefined && saveSubtitle && regenerateSubtitle && saveButler && savePricing && saveInventory && saveVehicleCost && uploadAndSaveManualCover && saveCtripLibraryCover && searchCtripLibraryPlaces && searchCtripLibraryImages && clearBasicInfoError && (
                 <AppWorkspaceReviewSummaryBasicInfo
                   product={product}
@@ -265,6 +249,7 @@ export function AppWorkspaceReviewSummary({
               <AppWorkspaceReviewSummaryItinerary
                 localProductId={product.id}
                 days={itinerary}
+                product={product.product}
                 readinessIssues={readiness.issues}
                 expandedDayIndexes={expandedDayIndexes}
                 onToggle={(index) =>

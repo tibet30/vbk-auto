@@ -1,3 +1,4 @@
+// 验证主进程 IPC 对前端合法入参和异常入参的运行时校验。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { validateIpcArguments } from "../../src/main/infrastructure/ipc-input.js";
@@ -51,6 +52,22 @@ test("产品创建 payload 必须严格符合公开契约", () => {
   assert.throws(() => validateIpcArguments("products:create", [{ destination: "太原", days: 1, productForm: "privateTour" }]), /field=input/);
   assert.throws(() => validateIpcArguments("products:create", [{ destination: "太原", days: 0, productForm: "privateTour" }]), /field=input/);
   assert.throws(() => validateIpcArguments("products:create", [{ destination: "太原", days: 2, productForm: "privateTour", injected: true }]), /field=input/);
+});
+
+test("手动和文档创建允许传入人工拼小团选择", () => {
+  const input = { destination: "成都", days: 4, productForm: "groupTour", userIdea: "当地跟团游", autoConfirm: false };
+  for (const operatorSplitGroup of [true, false]) {
+    assert.doesNotThrow(() => validateIpcArguments("products:create", [{ ...input, operatorSplitGroup }]));
+  }
+  assert.doesNotThrow(() => validateIpcArguments("products:create", [{ ...input, productForm: "privateTour", operatorSplitGroup: undefined }]));
+});
+
+test("创建拒绝非布尔拼小团选择和前端额外销售参数", () => {
+  const input = { destination: "成都", days: 4, productForm: "groupTour", operatorSplitGroup: true };
+  for (const operatorSplitGroup of ["false", 0, null]) {
+    assert.throws(() => validateIpcArguments("products:create", [{ ...input, operatorSplitGroup }]), /field=input/);
+  }
+  assert.throws(() => validateIpcArguments("products:create", [{ ...input, maxGroupSize: 99 }]), /field=input/);
 });
 
 test("创建前 AI 优化只接受完整且有界的产品想法", () => {

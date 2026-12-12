@@ -1,13 +1,4 @@
-/**
- * 产品 manualReview + 顶层 productSchema：
- *   - manualReviewSchema：行程中已被人工删除的景点列表；
- *   - productSchema：sales / basicInfo / presentation / operations / commercial /
- *     manualReview / itinerary 顶层全字段校验（含 release.submitReview / publishAfterApproval
- *     默认 true）；
- *   - 顶层 .superRefine：晚数 ≤ 天数，行程条目数 == 天数。
- *
- * 顶级 schema 用 strict 模式拒绝额外字段，保持前后端契约稳定。
- */
+// 定义产品录入和运营复核数据的结构校验。
 
 import { z } from "zod";
 import { commercialSchema } from "./commercial.js";
@@ -25,8 +16,6 @@ export const manualReviewSchema = z.object({
     poiId: z.number().int().positive().optional(),
     spotId: z.string().regex(/^sp_[0-9a-f]{12}$/).optional(),
   }).strict()).default([]),
-  // 运营人工设定的条目类型凭证：生成重跑时据此还原「自由活动 / 其他」，
-  // 不再让把景点改回景点、再被 POI 门禁拦住的循环复发。
   itinerarySpotKinds: z.array(z.object({
     day: z.number().int().positive(),
     name: z.string().min(1),
@@ -46,6 +35,7 @@ export const productSchema = z
         "privateTour",
         "freeTravel",
       ]),
+      operatorSplitGroup: z.boolean().optional(),
       splitGroup: z.boolean().default(false),
       squareGroup: z.boolean().default(false),
       maxGroupSize: z.number().int().min(2).max(50).optional(),
@@ -53,7 +43,6 @@ export const productSchema = z
     }),
     basicInfo: z.object({
       supplierProductName: z.string().min(2).max(400),
-      // 产品壳阶段尚未写入平台；供应商产品编号在 basic 提交前即时生成。
       supplierProductCode: z.string().max(100),
       subtitle: z.string().min(2).max(80),
       days: z.number().int().min(1).max(60),

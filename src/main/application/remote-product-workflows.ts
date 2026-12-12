@@ -1,8 +1,10 @@
+// 创建、回读和删除与 Tibet 同步的产品。
 import type { CreateProductInput, ProductDetail, ProductSummary } from "../../shared/contracts.js";
 import type { VbkDatabase } from "../infrastructure/database/database.js";
 import type { TibetProductService } from "../infrastructure/tibet-products.js";
 import type { ProductWorkflow } from "./product-workflow-coordinator.js";
 import { productNotFound } from "../infrastructure/db-errors.js";
+import { requiresOperatorSmallGroup, SMALL_GROUP_CHOICE_REQUIRED } from "../../shared/operator-small-group.js";
 import { prepareProductWithAccountButler } from "../operations/account-butler-inject.js";
 
 export async function listRemoteProducts(
@@ -18,9 +20,9 @@ export async function createRemoteProduct(
   accountName: string | null,
   vbkAccount: string | null = null,
 ): Promise<{ product: ProductDetail; injectReason?: string; injected: boolean }> {
-  // 创建阶段只保存运营输入的原始目的地；标准省市由第一阶段 AI 生成。
-  // 这里不能提前调用任何目的地解析接口，否则新产品无法在未部署该接口的
-  // Tibet 环境中创建，也会把“输入目的地”和“标准城市”混为一谈。
+  const needsChoice = requiresOperatorSmallGroup(input.productForm);
+  if (needsChoice && typeof input.operatorSplitGroup !== "boolean") throw new Error(SMALL_GROUP_CHOICE_REQUIRED);
+  if (!needsChoice && input.operatorSplitGroup !== undefined) throw new Error("仅跟团游需要选择是否拼小团，请核对产品形态。");
   const draft = db.buildProductSnapshot(input);
   const { product: preparedProduct, injectResult } = prepareProductWithAccountButler(db, draft, accountName);
   const product: ProductDetail = {
@@ -41,10 +43,6 @@ export async function getRemoteProduct(
   return remoteProducts.storage === "local" ? remote : db.importProductSnapshot(remote);
 }
 
-/**
- * products:get 的一致性边界：长流程期间本地快照是当前写入者的工作集，
- * 不能被远端较旧的整包快照覆盖；空闲时仍以 Tibet 为权威并刷新本地缓存。
- */
 export async function getProductForRead(
   db: VbkDatabase,
   remoteProducts: TibetProductService,
@@ -58,14 +56,8 @@ export async function getProductForRead(
     return local;
   }
   const remote = await remoteProducts.get(id);
-  // The fetch itself can overlap a new local write or workflow start. Read
-  // again after it resolves so this older response cannot replace that work.
   const currentLocal = db.getProduct(id);
   if (currentLocal && localChangedDuringRemoteRead(local, currentLocal)) return currentLocal;
-  // A remote product snapshot carries business state, while automation is a
-  // local operational journal. Import is destructive for that journal, so an
-  // idle detail read must prove the remote snapshot is newer before replacing
-  // an existing local record. Equal or unparseable timestamps fail safe.
   if (currentLocal && !isStrictlyNewer(remote.updatedAt, currentLocal.updatedAt)) return currentLocal;
   return db.importProductSnapshot(remote);
 }

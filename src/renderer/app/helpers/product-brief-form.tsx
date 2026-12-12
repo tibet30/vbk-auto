@@ -1,3 +1,6 @@
+// 手动创建产品与切换文档创建方式。
+import { SmallGroupChoice } from "./small-group-choice.js";
+import { requiresOperatorSmallGroup } from "../../../shared/operator-small-group.js";
 import { ProductDocumentForm } from "./product-document-form.js";
 import { ProductCreateModeSwitch, type ProductCreateMode } from "./product-create-mode-switch.js";
 import { Select } from "./Select";
@@ -35,7 +38,7 @@ export function ProductBriefForm({ input, setInput, submitting, onCancel, onSubm
     || resultSource.days !== input.days || resultSource.productForm !== input.productForm
     || resultSource.userIdea !== sourceIdea.trim()));
   const canOptimize = !optimizing && !submitting && sourceIdea.trim().length > 0
-    && Object.keys(validateProductBrief({ ...input, userIdea: sourceIdea })).length === 0;
+    && Object.keys(validateProductBrief({ ...input, userIdea: sourceIdea }, { forIdeaOptimization: true })).length === 0;
 
   const updateBase = (field: ProductBriefField, next: CreateProductInput) => {
     const reverted = adopted ? { ...next, userIdea: sourceIdea, ideaOptimization: undefined } : { ...next, ideaOptimization: undefined };
@@ -52,7 +55,7 @@ export function ProductBriefForm({ input, setInput, submitting, onCancel, onSubm
 
   const optimize = async () => {
     const request: OptimizationSource = { destination: input.destination.trim(), days: input.days, productForm: input.productForm, userIdea: sourceIdea.trim() };
-    const errors = validateProductBrief({ ...input, userIdea: request.userIdea });
+    const errors = validateProductBrief({ ...input, userIdea: request.userIdea }, { forIdeaOptimization: true });
     if (!request.userIdea) errors.userIdea = "请先填写想法，再让 AI 优化。";
     setFieldErrors(errors);
     if (Object.keys(errors).length > 0) return;
@@ -76,9 +79,13 @@ export function ProductBriefForm({ input, setInput, submitting, onCancel, onSubm
     setAdopted(true);
     setInput({ ...input, userIdea: result.optimizedIdea, ideaOptimization: { ...result, originalIdea: resultSource.userIdea } });
   };
+  const needsSmallGroupChoice = requiresOperatorSmallGroup(input.productForm);
+  const [smallGroup, setSmallGroup] = useState<boolean>();
   const submit = () => {
-    const errors = validateProductBrief(input); setFieldErrors(errors);
-    if (Object.keys(errors).length === 0) onSubmit();
+    const next = { ...input, operatorSplitGroup: needsSmallGroupChoice ? smallGroup : undefined };
+    const errors = validateProductBrief(next);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length === 0) onSubmit(next);
   };
 
   return <>
@@ -90,7 +97,10 @@ export function ProductBriefForm({ input, setInput, submitting, onCancel, onSubm
     </div>
     <div className={styles.briefGrid}>
       <label><span className={shared.fieldLabel}>目的地</span><input className={shared.input} autoFocus placeholder="例如：太原" value={input.destination} aria-invalid={Boolean(fieldErrors.destination)} aria-describedby={fieldErrors.destination ? "create-product-destination-error" : undefined} onChange={(event) => updateBase("destination", { ...input, destination: event.target.value })} />{fieldErrors.destination ? <span id="create-product-destination-error" className={styles.fieldError} role="alert">{fieldErrors.destination}</span> : null}</label>
-      <label><span className={shared.fieldLabel}>产品形态</span><Select value={input.productForm} onChange={(event) => updateBase("userIdea", { ...input, productForm: event.target.value as CreateProductInput["productForm"] })}>{(Object.entries(PRODUCT_FORM_LABELS) as Array<[ProductForm, string]>).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
+      <div>
+        <label><span className={shared.fieldLabel}>产品形态</span><Select value={input.productForm} onChange={(event) => { setSmallGroup(undefined); updateBase("userIdea", { ...input, productForm: event.target.value as ProductForm }); }}>{(Object.entries(PRODUCT_FORM_LABELS) as Array<[ProductForm, string]>).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
+        {needsSmallGroupChoice && <SmallGroupChoice value={smallGroup} disabled={submitting} error={fieldErrors.operatorSplitGroup} onChange={value => { setSmallGroup(value); setFieldErrors(current => ({ ...current, operatorSplitGroup: undefined })); }} />}
+      </div>
       <label><span className={shared.fieldLabel}>天数</span><input className={shared.input} type="number" min={CREATE_PRODUCT_MIN_DAYS} max={CREATE_PRODUCT_MAX_DAYS} value={productDaysInputValue(input.days)} aria-invalid={Boolean(fieldErrors.days)} aria-describedby={fieldErrors.days ? "create-product-days-error" : undefined} onChange={(event) => updateBase("days", { ...input, days: parseProductDaysInput(event.target.value) })} />{fieldErrors.days ? <span id="create-product-days-error" className={styles.fieldError} role="alert">{fieldErrors.days}</span> : null}</label>
     </div>
     <div className={ideaStyles.ideaHeader}>

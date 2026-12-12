@@ -1,30 +1,10 @@
-/**
- * VBK 录入字段契约：
- *   - VBK_PRODUCT_FIELDS：列出 VBK 录入每个阶段实际写入/读取的字段，
- *     每条含 path / label / phase / source / detail / check。
- *   - FieldSource / AutomationPhase / VbkFieldContract：类型定义。
- *
- * 「source」决定 readiness 行为：
- *   - "ai-planning"   ：规划阶段 AI 必须产出并写入；缺失/坏 → 阻断。
- *   - "ai-soft"       ：AI 写但不强制（缺则回退默认值）。
- *   - "account-fixed" ：从账号 AccountFixedInfo 读，main 端自动注入。
- *   - "vbk-runtime"   ：由 VBK 当前页下拉匹配在自动化阶段内回填；运营
- *                       核查可前置为 research task，但 readiness 不阻断。
- *   - "manual-only"   ：只能由人工 / 账号固定信息在运营面板写入。
- *
- * 配套测试：test/automation/automation-contract.test.ts
- *   - G1: presentation.recommendations 缺失/坏/重复让 readiness 不通过
- *         并明确告诉运营「恰好 3 条」；
- *   - G2: 一个合法 planning 输出的 presentation 会被契约视为就绪；
- *   - G3: assertPresentationReadyForVbk 会在 VBK 写入前就抛错；
- *   - G4: 列出每个 VBK 实际写入/读取的字段，验证要么被契约覆盖、
- *         要么是 vbk-runtime / manual-only / account-fixed exception。
- */
+// 定义携程自动录入各阶段所需的字段与准备检查。
 
 import { HOTEL_TIER_VALUES } from "../../../shared/hotel-tiers.js";
 import { usesPlatformHotelRules, validPlatformHotelRules, platformHotelRulesRequired } from "../../../shared/platform-hotel-rules.js";
 import { hasSatisfiedVehicleResource } from "../../../shared/research-task-satisfaction.js";
-import { productNeedsVehicleResource, requiresGuide, supportsSmallGroupSettings } from "../../../shared/product-form.js";
+import { operatorSmallGroupChoice, smallGroupSettingsValid } from "../../../shared/operator-small-group.js";
+import { productNeedsVehicleResource, requiresGuide } from "../../../shared/product-form.js";
 import {
   hasBoundItineraryPoi,
   hasValidCoverPoMeta,
@@ -35,7 +15,6 @@ import {
   asObject,
 } from "../automation-contract.helpers.js";
 
-/** 字段的来源分类，决定 readiness 行为。 */
 export type FieldSource =
   | "ai-planning"
   | "ai-soft"
@@ -43,7 +22,6 @@ export type FieldSource =
   | "vbk-runtime"
   | "manual-only";
 
-/** 字段写入所对应的 VBK 自动化阶段。 */
 export type AutomationPhase =
   | "basic"
   | "presentation"
@@ -57,28 +35,16 @@ export type AutomationPhase =
   | "saleControl"
   | "preflight";
 
-/** 单一字段契约。 */
 export interface VbkFieldContract {
-  /** product JSON 内的点路径（如 "presentation.recommendations"）。 */
   path: string;
-  /** 人类可读 label（与 UI 措辞保持一致；中文为主）。 */
   label: string;
-  /** VBK 录入阶段。 */
   phase: AutomationPhase;
-  /** 字段来源：决定 readiness 是否阻断。 */
   source: FieldSource;
-  /** 缺字段 / 不合规时拼到 readiness issue 的 detail。 */
   detail: string;
-  /** 校验函数：返回 true 表示已就绪。 */
   check: (product: Record<string, unknown>) => boolean;
 }
 
-/**
- * VBK 录入每个阶段实际写入/读取的字段契约。
- * 任何新增 VBK 写入都必须先在这里登记。
- */
 export const VBK_PRODUCT_FIELDS: readonly VbkFieldContract[] = [
-  // basic 阶段
   {
     path: "basicInfo.subtitle",
     label: "副标题",
@@ -119,7 +85,6 @@ export const VBK_PRODUCT_FIELDS: readonly VbkFieldContract[] = [
         && textValue(butler.displayName).length > 0;
     },
   },
-  // presentation 阶段
   {
     path: "presentation.recommendation",
     label: "推荐语",
@@ -160,7 +125,6 @@ export const VBK_PRODUCT_FIELDS: readonly VbkFieldContract[] = [
     detail: "VBK 基本信息的国家景区与产品主标题至少需要 1 个已绑定 POI 的景点；当前行程没有任何已绑定 POI，请手动绑定一个景点 POI，或把行程里的景点改为 VBK 里能查到的真实景点。",
     check: hasBoundItineraryPoi,
   },
-  // itinerary 阶段
   {
     path: "itinerary",
     label: "每日行程",
@@ -169,7 +133,6 @@ export const VBK_PRODUCT_FIELDS: readonly VbkFieldContract[] = [
     detail: "需由 AI 规划写入，包含可回读的 VBK POI。",
     check: hasValidItinerary,
   },
-  // package / pricing / inventory / terms → 草稿态缺也允许（运营/上架时回填）
   {
     path: "commercial.packageName",
     label: "套餐名称",
@@ -217,7 +180,6 @@ export const VBK_PRODUCT_FIELDS: readonly VbkFieldContract[] = [
         && variants.every((variant) => variant === "flightRoundTrip" || variant === "trainRoundTrip");
     },
   },
-  // release 草稿安全
   {
     path: "commercial.release",
     label: "发布控制（publicPriceCeiling）",
@@ -226,7 +188,6 @@ export const VBK_PRODUCT_FIELDS: readonly VbkFieldContract[] = [
     detail: "publicPriceCeiling 由 AI 规划阶段写入；缺则按草稿态安全处理。",
     check: hasValidReleaseCeiling,
   },
-  // 资源
   {
     path: "operations.hotelTier",
     label: "AI 规划：hotelTier 字段",
@@ -268,11 +229,22 @@ export const VBK_PRODUCT_FIELDS: readonly VbkFieldContract[] = [
     label: "拼小团配置",
     phase: "saleControl",
     source: "vbk-runtime",
-    detail: "跟团游 / 半自助需选择拼小团、广场拼团并设置最大人数 8。",
-    check: (product) => {
-      const sales = asObject(product.sales);
-      if (!supportsSmallGroupSettings(sales?.productForm)) return true;
-      return sales?.splitGroup === true && sales?.squareGroup === true && sales?.maxGroupSize === 8;
+    detail: "销售配置须与运营选择一致。拼小团须参加拼单广场，最大人数为 8。",
+    check: product => {
+      const sales = asObject(product.sales) ?? {};
+      return operatorSmallGroupChoice(sales) !== undefined || smallGroupSettingsValid(sales);
+    },
+  },
+  {
+    path: "sales.operatorSplitGroup",
+    label: "是否拼小团",
+    phase: "saleControl",
+    source: "ai-planning",
+    detail: "请在规划中保存人工拼小团选择及对应的销售配置。",
+    check: product => {
+      const sales = asObject(product.sales) ?? {};
+      return !Object.hasOwn(sales, "operatorSplitGroup")
+        || (operatorSmallGroupChoice(sales) !== undefined && smallGroupSettingsValid(sales));
     },
   },
 ];

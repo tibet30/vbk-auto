@@ -1,3 +1,4 @@
+// 展示产品列表并进入当前账号的创建表单。
 import { Select } from "../../helpers/Select";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -8,15 +9,8 @@ import shared from "../shared.module.less";
 import { ProductBriefForm, ProductList, EmptyProductState } from "../../helpers";
 import styles from "./index.module.less";
 
-// 后台任务会高频刷新 products / workflowTasks。新建表单只应响应自己的草稿
-// 与提交状态，不能跟着无关任务反复重渲染，否则中文输入法的组合输入和焦点
-// 都可能被打断。
 const StableProductBriefForm = memo(ProductBriefForm);
 
-/**
- * 产品列表页：标题 + 计数 + 新建按钮，再加产品列表（或新建表单）。
- * 列表本身只承担列表职责，标题由这里独占，避免和外层组件重复渲染。
- */
 export function AppProductsPage({ model }: { model: AppModel }) {
   const {
     products,

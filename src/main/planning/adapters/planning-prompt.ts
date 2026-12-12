@@ -1,12 +1,8 @@
+// 组装各规划阶段的提示词和可公开产品上下文。
+import { operatorSmallGroupChoice } from "../../../shared/operator-small-group.js";
 import { PLATFORM_HOTEL_GUIDE } from "../../../shared/platform-hotel-rules.js";
 import { ITINERARY_DAY_TITLE_FORMAT_GUIDE } from "../../../shared/itinerary-day-title.js";
 import { hasCompleteNumberedRoute } from "../numbered-route-constraints.js";
-/**
- * 阶段级 planning prompt。
- *
- * 只把当前阶段真正需要的规则和产品上下文交给模型，避免无关约束互相干扰；
- * 系统字段、真实资源标识和联系人信息在进入 prompt / prompt log 前统一剔除。
- */
 
 import type { PlannerRequest, PlanningStage } from "../../../shared/contracts-planning.js";
 import { classifyItineraryInputMode } from "../itinerary-input-contract.js";
@@ -120,6 +116,7 @@ export function composePlanningSystemPrompt(
 
 export function composePlanningUserMessage(request: PlannerRequest): string {
   const { stage, context, previousError } = request;
+  const smallGroupChoice = operatorSmallGroupChoice(context.currentProduct.sales);
   const travelScope = resolveTravelScope(context.skeleton.destination);
   const basicInfo = context.currentProduct.basicInfo && typeof context.currentProduct.basicInfo === "object" && !Array.isArray(context.currentProduct.basicInfo)
     ? context.currentProduct.basicInfo as Record<string, unknown>
@@ -165,6 +162,9 @@ export function composePlanningUserMessage(request: PlannerRequest): string {
     `- days/nights = ${context.skeleton.days}/${context.skeleton.nights}`,
     `- productForm = ${context.skeleton.productForm}`,
     `- productType = ${context.skeleton.productType}`,
+    ...(smallGroupChoice === undefined ? [] : [smallGroupChoice
+      ? "- 运营已确认拼小团，参加拼单广场，最大成团人数 8。"
+      : "- 运营已确认普通跟团游，按非拼小团安排行程、服务与报价。"]),
     ...(stage === "skeleton" || stage === "commercial" || stage === "itinerary"
       ? [
           "",
@@ -173,7 +173,7 @@ export function composePlanningUserMessage(request: PlannerRequest): string {
           "- 半自助：部分日期可自由活动，其余日期安排专车接送；不得把整段行程都写成自由活动或都写成专车陪同。",
           "- 自由行：每天由游客自行安排，不生成私家团用车资源组阻塞；用户点名或值得推荐的景点照常写入 spots，没有景点安排的日期 spots 留空。",
           "- 跟团游：必须包含随团导游；价格按人均填写。",
-          ...(stage === "skeleton" || stage === "commercial"
+          ...(smallGroupChoice === undefined && (stage === "skeleton" || stage === "commercial")
             ? ["- 跟团游 / 半自助：销售控制需要选择拼小团=是、参加广场拼团=是、最大拼团人数=8。"]
             : []),
         ]
@@ -188,8 +188,6 @@ export function composePlanningUserMessage(request: PlannerRequest): string {
     for (const module of context.acceptedModules) lines.push(`  - ${module.module}${module.writePath ? ` → ${module.writePath}` : ""}`);
   }
   if (previousError) {
-    // 失败原因可能引用真实黑名单词（例如本地门禁拒绝时回显命中词）；
-    // 回灌模型前统一换成 aiTerm 措辞，避免 provider 输入审核拒收整份请求。
     lines.push("", `上一轮失败原因：${redactPromptUnsafeCopyTerms(previousError.message)}（code=${previousError.code}）`, "请修正该问题并严格按本阶段工具 schema 重试。");
   }
   lines.push("", "当前产品草稿（仅保留本阶段所需的安全上下文）：", JSON.stringify(projectProductContext(stage, context.currentProduct)));

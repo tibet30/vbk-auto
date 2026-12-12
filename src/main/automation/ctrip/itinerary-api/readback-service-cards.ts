@@ -1,8 +1,12 @@
+// 逐天校验携程回读的交通及酒店卡片。
+
 import type { ReadbackDayExpectation } from "./itinerary-types.js";
 
 type Info = {
   activeType?: { key?: unknown; name?: unknown };
   description?: unknown;
+  distance?: unknown;
+  driveTime?: unknown;
   takeoffTime?: { key?: unknown; name?: unknown };
   tourDailyDinner?: { dinnerType?: { key?: unknown } };
 };
@@ -14,6 +18,10 @@ export function checkServiceCards(dayLabel: string, expected: ReadbackDayExpecta
     const card = traffic[0]!;
     if (String(card.takeoffTime?.key) !== "D" || String(card.description ?? "").trim() !== expected.transport.description) {
       throw new Error(`${dayLabel} 交通卡片全天时间或补充说明不一致`);
+    }
+    const estimate = expected.transport.estimate;
+    if (estimate && (Number(card.distance) !== estimate.distanceKm || Number(card.driveTime) !== estimate.durationMinutes)) {
+      throw new Error(`${dayLabel} 交通卡片行驶距离或行驶时间不一致`);
     }
     const position = infos.indexOf(card);
     const breakfast = infos.findIndex(info => info.tourDailyDinner?.dinnerType?.key === "B");

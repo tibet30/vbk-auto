@@ -1,3 +1,5 @@
+// 展示运营规划对话、核验进度和录入确认。
+import { operatorSmallGroupChoice } from "../../../../shared/operator-small-group";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CircleAlert, MessageCircleMore, Pause, Play, Send } from "lucide-react";
 import type { AiModelCatalogs, AiProvider, ProductDetail, ProductReadiness, Settings, TrafficLineConfig, VbkApi } from "../../../../shared/contracts";
@@ -89,6 +91,7 @@ export function AgentConversation({
   const status = snapshot.run?.status;
   const running = status === "running" || status === "queued";
   const approval = snapshot.pendingApproval;
+  const smallGroup = operatorSmallGroupChoice(product.product.sales);
   const itineraryReviewAuthorized = approval?.scope.includes("vbk.review_unlock:itinerary") ?? false;
   useEffect(() => { setRouteReviewAuthorized(true); setGenerateTrafficChildren(false); }, [product.id, approval?.id]);
   const request = snapshot.pendingInput;
@@ -103,10 +106,10 @@ export function AgentConversation({
   const draftKey = `agent-composer:${product.id}`;
   useEffect(() => {
     if (!input) {
-      try { const saved = sessionStorage.getItem(draftKey); if (saved) setInput(saved); } catch { /* optional */ }
+      try { const saved = sessionStorage.getItem(draftKey); if (saved) setInput(saved); } catch (error) { console.warn("无法读取会话草稿。", error); }
     }
   }, [draftKey]);
-  useEffect(() => { try { sessionStorage.setItem(draftKey, input); } catch { /* optional */ } }, [input, draftKey]);
+  useEffect(() => { try { sessionStorage.setItem(draftKey, input); } catch (error) { console.warn("无法保存会话草稿。", error); } }, [input, draftKey]);
   useLayoutEffect(() => {
     const node = viewport.current;
     if (!node) return;
@@ -193,6 +196,7 @@ export function AgentConversation({
       {request && status === "waiting_input" && <AgentInput key={request.id} request={request} busy={busy} onSubmit={async (response) => { await run((agent) => agent.respond(product.id, response)); }} />}
       {approval?.status === "pending" && status === "waiting_approval" && <section className={styles.approval} aria-label="最终方案确认">
         <strong>确认右侧方案后开始录入</strong>
+        {smallGroup !== undefined && <p className={styles.scope}>是否拼小团：{smallGroup ? "是 · 参加拼单广场 · 最大 8 人" : "否 · 普通跟团游"}</p>}
         <p className={styles.scope}>目标账号：{approval.accountKey}<br />录入范围：{approval.scope.filter(scope => scope !== "vbk.write_phase:trafficLine" || generateTrafficChildren).map(scopeLabel).join("、")}</p>
         <p className={styles.scope}>{itineraryReviewAuthorized
           ? <>本次确认：保存产品并自动审核行程，解锁全部标签；不发布{generateTrafficChildren ? "。交通子产品将按单独勾选处理。" : "、不创建交通子产品。"}</>
@@ -255,7 +259,6 @@ export function AgentConversation({
 
 function latestAutomationFailure(product: ProductDetail) {
   const config = (product.product.operations as { trafficLine?: TrafficLineConfig } | undefined)?.trafficLine;
-  // 已跳过的子产品不再算作录入失败；只有阻塞母产品结案的交通方式才提示。
   const incomplete = blockingTrafficVariants(config, product.automation?.trafficLine);
   if (incomplete.length) {
     const reasons = [...new Set(product.automation?.trafficLine?.children

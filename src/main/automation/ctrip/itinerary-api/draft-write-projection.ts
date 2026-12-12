@@ -1,6 +1,8 @@
+// 提取携程行程草稿写入前后需要一致的字段。
+
 export type DraftWriteProjection = {
   pickup: { code: string | null; name: string | null };
-  transportNodes: Array<{ day: number; position: number; time: string; description: string }>;
+  transportNodes: Array<{ day: number; position: number; time: string; description: string; distance?: number; driveTime?: number }>;
   hotelGrades: Array<{ key: string | null; name: string | null }>;
   hotelNodes: Array<{
     description: string | null;
@@ -13,7 +15,6 @@ function record(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
 }
 
-/** Whitelisted local write evidence: no itinerary text, tokens, or full request body. */
 export function projectDraftWrite(value: unknown): DraftWriteProjection {
   const source = Array.isArray(value) ? value : record(value)?.tourDailyDescriptions;
   const days: Record<string, unknown>[] = Array.isArray(source)
@@ -26,7 +27,8 @@ export function projectDraftWrite(value: unknown): DraftWriteProjection {
     .flatMap((item, position) => {
       const info = record(item);
       return Number(record(info?.activeType)?.key) === 8
-        ? [{ day: dayIndex + 1, position, time: String(record(info?.takeoffTime)?.key ?? ""), description: String(info?.description ?? "").trim() }] : [];
+        ? [{ day: dayIndex + 1, position, time: String(record(info?.takeoffTime)?.key ?? ""), description: String(info?.description ?? "").trim(),
+          ...positiveField("distance", info?.distance), ...positiveField("driveTime", info?.driveTime) }] : [];
     }));
   const gather = infos.find((info) => record(info.activeType)?.key === 25);
   const packages: unknown[] = gather && Array.isArray(gather.tourDailyPackageGatherList) ? gather.tourDailyPackageGatherList : [];
@@ -61,4 +63,9 @@ export function projectDraftWrite(value: unknown): DraftWriteProjection {
       name: typeof suffix.name === "string" ? suffix.name : null,
     } : null,
   };
+}
+
+function positiveField(key: "distance" | "driveTime", value: unknown) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? { [key]: number } : {};
 }

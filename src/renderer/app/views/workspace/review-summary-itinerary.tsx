@@ -1,3 +1,6 @@
+// 展示每日日程、行车估算与运营编辑入口。
+
+import { estimateDailyDrive, type DailyDrivingProduct } from "../../../../shared/daily-driving-estimate.js";
 import { normalisePlatformHotelProduct } from "../../../../shared/platform-hotel-rules.js";
 import { buildTimeline, type TimelineItem, type ItineraryActivity, type ItineraryDay } from "./review-summary-itinerary-timeline";
 export type { ItineraryActivity, ItineraryDay } from "./review-summary-itinerary-timeline";
@@ -31,11 +34,10 @@ import { useItinerarySpotRemoval } from "./use-itinerary-spot-removal";
 interface ReviewSummaryItineraryProps {
   localProductId: string;
   days: ItineraryDay[];
+  product?: DailyDrivingProduct;
   expandedDayIndexes: Set<number>;
   onToggle: (index: number) => void;
-  /** 整个「每日行程」模块是否被收起。 */
   collapsed?: boolean;
-  /** 切换整个「每日行程」模块的展开 / 收起。 */
   onToggleCollapsed?: () => void;
   readinessIssues?: ProductReadiness["issues"];
 }
@@ -56,14 +58,7 @@ function activityNodeClass(type: ItineraryActivity["type"]): string {
   return styles.timelineNodeOther ?? "";
 }
 
-/**
- * 每日行程：右侧 review 阶段的视觉重点。
- * - 默认仅展开第一天（与 expandedDayIndexes 默认含 0 对齐），其他天折叠成一行摘要；
- * - 展开时显示按时间顺序排列的景点 + 活动 + 餐食时间线；
- * - 折叠时只保留 Day 编号 + 标题 + 节点计数，保持列表可快速浏览。
- * - 多天可同时展开（不互斥），再次点击已展开的天即收起该天。
- */
-export function AppWorkspaceReviewSummaryItinerary({ localProductId, days, expandedDayIndexes, onToggle, collapsed = false, onToggleCollapsed, readinessIssues = [] }: ReviewSummaryItineraryProps) {
+export function AppWorkspaceReviewSummaryItinerary({ localProductId, days, product = {}, expandedDayIndexes, onToggle, collapsed = false, onToggleCollapsed, readinessIssues = [] }: ReviewSummaryItineraryProps) {
   const removal = useItinerarySpotRemoval(localProductId, days);
   const [savingKindKey, setSavingKindKey] = useState<string | null>(null);
   const borderPermitIssue = readinessIssues.find((issue) => readinessIssueSemanticKey(issue) === "travel:borderPermit");
@@ -78,7 +73,6 @@ export function AppWorkspaceReviewSummaryItinerary({ localProductId, days, expan
     finally { setSavingKindKey((current) => current === key ? null : current); }
   };
 
-  // 折叠时不渲染 dayList，节省节点；header 仍然可点击重新展开。
   const renderHeader = (meta: React.ReactNode, bodyId: string) => (
     <button
       type="button"
@@ -116,6 +110,7 @@ export function AppWorkspaceReviewSummaryItinerary({ localProductId, days, expan
           const expanded = expandedDayIndexes.has(index);
           const title = stripDayPrefix(day.title || "", index);
           const timeline = buildTimeline(day, index);
+          const driving = estimateDailyDrive(product, day);
           const visitCount = timeline.filter((t) => t.type === "visit").length;
           const activityCount = timeline.filter((t) => t.type === "free" || t.type === "other").length;
           const arrangements = itinerarySupportingArrangements(day);
@@ -145,6 +140,19 @@ export function AppWorkspaceReviewSummaryItinerary({ localProductId, days, expan
               </button>
               {expanded && (
                 <div className={styles.dayBody} id={`day-body-${index}`}>
+                  {driving && (
+                    <div className={styles.supportRow}>
+                      <span className={styles.hotelIcon}>{activityIcon("transport")}</span>
+                      <div className={styles.hotelBody}>
+                        <strong className={styles.hotelTitle}>
+                          {driving.source === "coordinates" ? "行车 · 景点间估算" : "行车 · 运营提供"}
+                        </strong>
+                        <span className={styles.hotelText}>
+                          {driving.distanceKm} 公里 · {formatDrivingDuration(driving.durationMinutes)}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                   {timeline.length > 0 ? (
                     <ol className={styles.timeline}>
                       {timeline.map((item, idx) => {
@@ -249,4 +257,10 @@ export function AppWorkspaceReviewSummaryItinerary({ localProductId, days, expan
       </ol>
     </section>
   );
+}
+
+function formatDrivingDuration(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const remainder = minutes % 60;
+  return hours ? `${hours} 小时${remainder ? ` ${remainder} 分钟` : ""}` : `${minutes} 分钟`;
 }

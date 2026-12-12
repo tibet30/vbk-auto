@@ -1,6 +1,6 @@
-/** 主进程 IPC 运行时入参边界；TypeScript 类型在 renderer 边界不会保留。 */
-
+// 校验进入主进程业务处理器的 IPC 参数。
 import { z } from "zod";
+import type { CreateProductInput } from "../../shared/contracts.js";
 import { PRODUCT_FORMS } from "../../shared/product-form.js";
 
 const localProductIdSchema = z.string().trim().min(1).max(160)
@@ -58,6 +58,32 @@ const memorySettingsSchema = z.object({
   autoCapture: z.boolean().optional(),
   scopeKey: z.string().trim().min(1).max(200).nullable().optional(),
 }).strict();
+const productCreateShape = {
+  destination: z.string().trim().min(1).max(100),
+  days: z.number().int().min(2).max(60),
+  productForm: z.enum(PRODUCT_FORMS),
+  operatorSplitGroup: z.boolean().optional(),
+  userIdea: z.string().max(1000).optional(),
+  autoConfirm: z.boolean().optional(),
+  ideaOptimization: z.object({
+    optimizedIdea: z.string().trim().min(1).max(1000),
+    originalIdea: z.string().trim().min(1).max(1000),
+    preservedItems: z.array(z.string().trim().min(1).max(160)).max(20),
+    changes: z.array(z.object({
+      before: z.string().trim().min(1).max(240),
+      after: z.string().trim().min(1).max(240),
+      reason: z.string().trim().min(1).max(160),
+    }).strict()).max(20),
+    recommendations: z.array(z.string().trim().min(1).max(160)).max(20),
+    warnings: z.array(z.string().trim().min(1).max(160)).max(20),
+    sourceFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+    provider: z.string().trim().min(1).max(80),
+    model: z.string().trim().min(1).max(160),
+    optimizedAt: z.iso.datetime(),
+  }).strict().optional(),
+} satisfies Record<keyof CreateProductInput, z.ZodType>;
+const productCreateSchema = z.object(productCreateShape).strict();
+
 const PRODUCT_ID_FIRST_CHANNELS = new Set([
   'workspace:get',
   "products:get", "products:delete", "products:readiness", "products:updateReviewField", "products:updateProductJson",
@@ -84,7 +110,6 @@ function assertPlainObject(channel: string, label: string, value: unknown): void
   }
 }
 
-/** 在业务 handler 执行前校验通道公共边界，不把原始输入写入错误或日志。 */
 export function validateIpcArguments(channel: string, args: unknown[]): void {
   if (PRODUCT_ID_FIRST_CHANNELS.has(channel) || channel === "cover:generate") {
     parse(channel, "localProductId", localProductIdSchema, args[0]);
@@ -103,31 +128,7 @@ export function validateIpcArguments(channel: string, args: unknown[]): void {
   }
 
   if (channel === "products:create") {
-    const input = parse(channel, "input", z.object({
-      destination: z.string().trim().min(1).max(100),
-      // VBK 的旅游产品基本信息把 0 晚判为必填失败；新建入口只允许可保存的 2 天起产品。
-      days: z.number().int().min(2).max(60),
-      productForm: z.enum(PRODUCT_FORMS),
-      userIdea: z.string().max(1000).optional(),
-      autoConfirm: z.boolean().optional(),
-      ideaOptimization: z.object({
-        optimizedIdea: z.string().trim().min(1).max(1000),
-        originalIdea: z.string().trim().min(1).max(1000),
-        preservedItems: z.array(z.string().trim().min(1).max(160)).max(20),
-        changes: z.array(z.object({
-          before: z.string().trim().min(1).max(240),
-          after: z.string().trim().min(1).max(240),
-          reason: z.string().trim().min(1).max(160),
-        }).strict()).max(20),
-        recommendations: z.array(z.string().trim().min(1).max(160)).max(20),
-        warnings: z.array(z.string().trim().min(1).max(160)).max(20),
-        sourceFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-        provider: z.string().trim().min(1).max(80),
-        model: z.string().trim().min(1).max(160),
-        optimizedAt: z.iso.datetime(),
-      }).strict().optional(),
-    }).strict(), args[0]);
-    void input;
+    parse(channel, "input", productCreateSchema, args[0]);
   }
   if (channel === "ai:optimizeProductIdea") {
     parse(channel, "input", z.object({

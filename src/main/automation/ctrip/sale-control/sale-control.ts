@@ -1,6 +1,5 @@
-// 销售控制页（saleControlMerge）：新建草稿的产品壳配置。
-// 包括 1. 产品类型 / 2. 产品形态 / 3. 是否拆团 / 4. 线路品牌 / 5. 分销渠道
-// / 6. 点击下一步并返回携程产品 ID。
+// 通过携程销售控制表单配置和核对产品壳。
+import { operatorSmallGroupChoice } from "../../../../shared/operator-small-group.js";
 import { logWarn } from "../../../../shared/log-timestamp.js";
 import { URLS } from "../../constants.js";
 import {
@@ -28,10 +27,6 @@ import type { VbkPage } from "../locator-types.js";
 type SaleControlProduct = Record<string, any>;
 interface SaleControlError { Message?: unknown }
 
-/**
- * 探查产品列表页状态：是否存在「新增产品」按钮、可见行数、当前 URL 与页面 title。
- * 用于初次登入页后的可用性检查（assertCount 检查新增按钮唯一）。
- */
 async function inspectProductList(page: VbkPage) {
   const addButton = page.locator("a.clego-order-btn").filter({
     hasText: "新增产品",
@@ -47,21 +42,7 @@ async function inspectProductList(page: VbkPage) {
   };
 }
 
-/**
- * 销售控制（saleControlMerge）页面：开新草稿时的壳子配置。
- *
- * 完整流程（与原 createProductShell 合并，原子化）：
- *   1. 产品类型（默认「境内短途旅游」）：单选下拉，按 product.sales.productType 选择；
- *      若合同锁住（ant-select-disabled）则跳过，由合同决定。
- *   2. 产品形态（默认「私家团」）：单选下拉，按 product.sales.productForm 选择；
- *      跟团游 / 半自助额外依次配置拼小团、广场拼团和最大拼团人数。
- *   3. 线路品牌：单选下拉，默认尊重预选项；为空时选第一项。
- *   4. 分销渠道：一行 checkbox group（不是多选下拉），把所有 enabled 且未选
- *      的渠道全部勾上；disabled 的（如「携程门店」「携程系分销」）不动。
- *   5. 点「下一步」并等待携程跳转到 baseInfoMerge 等产品详情页，返回产品 ID。
- */
 async function configureProductShell(page: VbkPage, product: SaleControlProduct): Promise<string> {
-  // 产品类型下拉的名称带地域（境内 / 出境），由合同与目的地共同决定。
   const [categoryLabel] = saleControlCategoryLabels(product);
   const requestedForm = product?.sales?.productForm;
   const productForm = isProductForm(requestedForm) ? requestedForm : "privateTour";
@@ -72,14 +53,12 @@ async function configureProductShell(page: VbkPage, product: SaleControlProduct)
 
   await findRowByTitle(page, "分销渠道").waitFor({ state: "visible", timeout: 15_000 });
 
-  // 1) 产品类型
   const productTypeRow = findRowByTitle(page, "产品类型");
   const productTypeResult = await setEnabledSelectByLabel(page, productTypeRow, categoryLabel, "产品类型");
   if (!productTypeResult?.selected) {
     throw new Error(`产品类型未确认选中「${categoryLabel}」，已停止选择产品形态。`);
   }
 
-  // 2) 产品形态
   const productFormRow = findRowByTitle(page, "产品形态");
   const productFormUnlocked = await waitForRowEnabledSelect(page, productFormRow, 5_000);
   if (productFormUnlocked) {
@@ -91,10 +70,10 @@ async function configureProductShell(page: VbkPage, product: SaleControlProduct)
     logWarn("[configureProductShell] 产品形态下拉始终 disabled（合同锁定）");
   }
 
-  // 跟团游 / 半自助统一配置拼小团链路；私家团 / 自由行不触碰这些控件。
+  const smallGroupChoice = operatorSmallGroupChoice(product.sales);
   if (supportsSmallGroupSettings(productForm)) {
     const smallGroupResult = await setSmallGroupIfPresent(page, {
-      wantSplit: true,
+      wantSplit: smallGroupChoice ?? true,
       joinSquareGroup: true,
       maxGroupSize: 8,
     });
@@ -103,15 +82,12 @@ async function configureProductShell(page: VbkPage, product: SaleControlProduct)
     }
   }
 
-  // 3) 线路品牌
   await selectLineBrandFirstOption(page);
 
-  // 4) 分销渠道
   await checkAllEnabledDistributionChannels(page);
 
-  // 5) 点「下一步」并等跳转，返回携程产品 ID
   const productId = await createProductShell(page);
-  if (supportsSmallGroupSettings(productForm)) {
+  if (supportsSmallGroupSettings(productForm) && smallGroupChoice !== false) {
     await persistSmallGroupAfterCreation(page, productId, product?.sales?.maxGroupSize ?? 8);
   }
   return productId;
@@ -158,8 +134,6 @@ async function persistSmallGroupAfterCreation(
     })}`);
   }
 
-  // saleControlMerge 没有独立的读取 API；重新导航会由服务端状态重新渲染表单。
-  // 只有请求 DTO 与重载后的远端表单同时一致，才把 Warning/Success 视为已落库。
   await page.goto(saleControlUrl, { waitUntil: "domcontentloaded" });
   await findRowByTitle(page, "分销渠道").waitFor({ state: "visible", timeout: 15_000 });
   const savedState = await readSmallGroupState(page);

@@ -1,3 +1,6 @@
+// 从行程文档提取、核对并提交产品创建信息。
+import { SmallGroupChoice } from "./small-group-choice.js";
+import { requiresOperatorSmallGroup, SMALL_GROUP_CHOICE_REQUIRED } from "../../../shared/operator-small-group.js";
 import { useRef, useState } from 'react';
 import { FileText, LoaderCircle, Upload } from 'lucide-react';
 import type { CreateProductInput } from '../../../shared/contracts.js';
@@ -15,7 +18,6 @@ type Props = { submitting: boolean; mode: ProductCreateMode; onModeChange: (mode
 const emptyBrief: DocumentBrief = { destination: '', productForm: '', days: null, userIdea: '' };
 const IDEA_MAX = 1000;
 
-/** Electron 把主进程异常包装成 `Error invoking remote method 'x': Error: ...`，只展示业务文案。 */
 const REMOTE_METHOD_PREFIX = /^Error invoking remote method\s+['"][^'"]+['"]:\s*(?:Error:\s*)?/i;
 function errorMessage(error: unknown, fallback: string): string {
   const raw = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
@@ -25,6 +27,7 @@ function errorMessage(error: unknown, fallback: string): string {
 export function ProductDocumentForm({ submitting, mode, onModeChange, onCancel, onSubmit }: Props) {
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [brief, setBrief] = useState<DocumentBrief>(emptyBrief);
+  const [smallGroup, setSmallGroup] = useState<boolean>();
   const [messages, setMessages] = useState<DocumentChatMessage[]>([]);
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
@@ -36,6 +39,7 @@ export function ProductDocumentForm({ submitting, mode, onModeChange, onCancel, 
   const [attempted, setAttempted] = useState(false);
   const lastSuggestedIdea = useRef('');
   const locked = busy || submitting;
+  const needsSmallGroupChoice = requiresOperatorSmallGroup(brief.productForm);
   const update = (patch: Partial<DocumentBrief>) => { setBrief(current => ({ ...current, ...patch })); setReviewed(false); };
 
   const discuss = async (source: { name: string; text: string }, history: DocumentChatMessage[], current: DocumentBrief) => {
@@ -46,6 +50,7 @@ export function ProductDocumentForm({ submitting, mode, onModeChange, onCancel, 
       const result = await client.ai.document.discuss({ documentText: source.text, messages: history, brief: current });
       setMessages([...history, { role: 'assistant', content: result.reply }]);
       const previousSuggestion = lastSuggestedIdea.current;
+      if (result.brief.productForm !== current.productForm) setSmallGroup(undefined);
       setBrief(latest => ({ ...result.brief, userIdea: latest.userIdea && latest.userIdea !== previousSuggestion ? latest.userIdea : result.brief.userIdea }));
       lastSuggestedIdea.current = result.brief.userIdea; setReviewed(false);
       return true;
@@ -64,7 +69,7 @@ export function ProductDocumentForm({ submitting, mode, onModeChange, onCancel, 
       setError(`${errorMessage(e, '读取文档失败，请重试。')}${file ? ' 当前仍保留上一份文档。' : ''}`);
       setBusy(false); setUploading(false); return;
     }
-    setFile(extracted); setMessages([]); setBrief(emptyBrief); setQuestion(''); setAttempted(false); setChatFailed(false); lastSuggestedIdea.current = '';
+    setFile(extracted); setSmallGroup(undefined); setMessages([]); setBrief(emptyBrief); setQuestion(''); setAttempted(false); setChatFailed(false); lastSuggestedIdea.current = '';
     setUploading(false); setBusy(false);
     await discuss(extracted, [], emptyBrief);
   };
@@ -79,7 +84,7 @@ export function ProductDocumentForm({ submitting, mode, onModeChange, onCancel, 
   const create = () => {
     setAttempted(true);
     if (missing.destination || missing.productForm || missing.days) { setError('请补全标出的创建信息。'); return; }
-    const input: CreateProductInput = { destination: brief.destination, productForm: brief.productForm as ProductForm, days: brief.days!, userIdea: brief.userIdea };
+    const input: CreateProductInput = { destination: brief.destination, productForm: brief.productForm as ProductForm, days: brief.days!, userIdea: brief.userIdea, operatorSplitGroup: needsSmallGroupChoice ? smallGroup : undefined };
     const first = Object.values(validateProductBrief(input))[0];
     if (first) { setError(first); return; }
     if (!reviewed) { setError('请先勾选“我已核对以上创建信息”。'); return; }
@@ -117,11 +122,16 @@ export function ProductDocumentForm({ submitting, mode, onModeChange, onCancel, 
         <div className={styles.briefHead}><h4>创建信息</h4><p>AI 的建议可直接修改；不明确的信息请继续讨论或自行填写。</p></div>
         <div className={styles.grid}>
           <label><span className={shared.fieldLabel}>接团城市 <i>必填</i></span><input className={shared.input} value={brief.destination} maxLength={100} disabled={locked} aria-invalid={invalid('destination')} onChange={e => update({ destination: e.target.value })} placeholder="例如：重庆" /></label>
-          <label><span className={shared.fieldLabel}>产品形态 <i>必填</i></span><Select value={brief.productForm} disabled={locked} aria-invalid={invalid('productForm')} onChange={e => update({ productForm: e.target.value as ProductForm | '' })}><option value="">请选择</option>{Object.entries(PRODUCT_FORM_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
+          <div>
+            <label><span className={shared.fieldLabel}>产品形态 <i>必填</i></span><Select value={brief.productForm} disabled={locked} aria-invalid={invalid('productForm')} onChange={e => { setSmallGroup(undefined); update({ productForm: e.target.value as ProductForm | '' }); }}><option value="">请选择</option>{Object.entries(PRODUCT_FORM_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
+            {needsSmallGroupChoice && <SmallGroupChoice value={smallGroup} disabled={locked}
+              error={attempted && smallGroup === undefined ? SMALL_GROUP_CHOICE_REQUIRED : undefined}
+              onChange={value => { setSmallGroup(value); setReviewed(false); setError(''); }} />}
+          </div>
           <label><span className={shared.fieldLabel}>天数 <i>必填</i></span><input className={shared.input} type="number" min={2} max={60} value={brief.days ?? ''} disabled={locked} aria-invalid={invalid('days')} placeholder="2–60" onChange={e => update({ days: e.target.value ? Number(e.target.value) : null })} /></label>
         </div>
         <label className={styles.idea}><span className={shared.fieldLabel}>规划想法 <i>选填</i></span><textarea className={shared.input} rows={7} maxLength={IDEA_MAX} value={brief.userIdea} disabled={locked} onChange={e => update({ userIdea: e.target.value })} /><span className={styles.count}>{brief.userIdea.length} / {IDEA_MAX} 字</span></label>
-        <p className={styles.hint}>创建时只保存接团城市、产品形态、天数和规划想法；对话与文档原文不会保存，请把需要保留的要求写进规划想法。</p>
+        <p className={styles.hint}>需要保留的路线和服务要求请写进规划想法。</p>
         <label className={styles.confirm}><input type="checkbox" checked={reviewed} disabled={locked} onChange={e => setReviewed(e.target.checked)} />我已核对以上创建信息</label>
       </section>
     </>}

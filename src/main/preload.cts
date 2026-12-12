@@ -1,25 +1,4 @@
-/**
- * Electron preload（CommonJS）：通过 contextBridge 把 ipcRenderer.invoke 包装成 window.vbk，
- * 避免 renderer 直接访问 ipcRenderer。
- *
- * 约定：
- *   - 命名空间按业务域（products / ai / research / browser / automation / debug /
- *     accounts / settings / contacts / cover / events / operationLog / planning）分组；
- *   - 每个方法都是一段一行 ipcRenderer.invoke，args 顺序与主进程 handle 保持一致；
- *   - events 的订阅均返回取消订阅函数，避免 renderer 误重复注册；
- *   - 不同 IPC 边界异常穿透：主进程负责 try/catch 与本地化文案，preload 不做额外包装。
- *
- * 封面（cover）命名空间要点：
- *   - uploadManual：renderer → main 把 base64 字节落本地副本，返回 meta；
- *   - read：renderer → main 拿到「data URL 形态的预览」(data:${mime};base64,...)，
- *           旧实现返回 file:// URL 在沙盒下偶发破图，新版统一走 data URL；
- *           返回字段名仍为 url 以兼容 renderer 调用；
- *   - listManual：列出现存手动上传 meta（仅元数据）；
- *   - exists：判定 fileId 本地副本是否还在（仅在 UI 想要给出"已失效"前置文案时调用）；
- *   - searchCtripLibrary：携程图库查询（仅 keyword），返回 image candidates；
- *           走 suggestPoi → searchImage → getImageInfo 直接 BrowserView fetch
- *           链路，不依赖「从图库资源导入」弹窗 / importpic-modal。
- */
+// 将渲染进程使用的受控接口映射到主进程 IPC。
 
 import { contextBridge, ipcRenderer } from "electron";
 import type { VbkApi } from "../shared/contracts.js";
@@ -80,7 +59,7 @@ const api: VbkApi = {
     status: () => ipcRenderer.invoke("desktopAccess:status"),
     recheck: () => ipcRenderer.invoke("desktopAccess:recheck"),
   },
-  products: { list: () => ipcRenderer.invoke("products:list"), executionTimes: (ids) => ipcRenderer.invoke("products:executionTimes", ids), create: (input) => ipcRenderer.invoke("products:create", input), get: (id) => ipcRenderer.invoke("products:get", id), delete: (id) => ipcRenderer.invoke("products:delete", id), readiness: (id) => ipcRenderer.invoke("products:readiness", id), updateReviewField: (id, input) => ipcRenderer.invoke("products:updateReviewField", id, input), updateProductJson: (id, json) => ipcRenderer.invoke("products:updateProductJson", id, json) },
+  products: { list: () => ipcRenderer.invoke("products:list"), executionTimes: (ids) => ipcRenderer.invoke("products:executionTimes", ids), create: (input) => ipcRenderer.invoke("products:create", input), get: (id) => ipcRenderer.invoke("products:get", id), delete: (id) => ipcRenderer.invoke("products:delete", id), readiness: (id) => ipcRenderer.invoke("products:readiness", id), updateOperatorSmallGroup: (id, value, version) => ipcRenderer.invoke("products:updateOperatorSmallGroup", id, value, version), updateReviewField: (id, input) => ipcRenderer.invoke("products:updateReviewField", id, input), updateProductJson: (id, json) => ipcRenderer.invoke("products:updateProductJson", id, json) },
   workflowTasks: {
     list: () => ipcRenderer.invoke("workflowTasks:list"),
     get: (id) => ipcRenderer.invoke("workflowTasks:get", id),
@@ -139,7 +118,6 @@ const api: VbkApi = {
     getFixedInfo: (accountName) => ipcRenderer.invoke("accounts:getFixedInfo", accountName),
     saveFixedInfo: (accountName, values) => ipcRenderer.invoke("accounts:saveFixedInfo", accountName, values),
     fixedInfoSchema: () => ipcRenderer.invoke("accounts:fixedInfoSchema"),
-    /** 从当前已登录的 VBK 页面自动抓取 providerId，抓不到返回 null。 */
     detectProviderId: () => ipcRenderer.invoke("accounts:detectProviderId"),
     currentProviderId: () => ipcRenderer.invoke("accounts:currentProviderId"),
     listKnownAccounts: () => ipcRenderer.invoke("accounts:listKnownAccounts"),
@@ -154,15 +132,7 @@ const api: VbkApi = {
     read: (args) => ipcRenderer.invoke("cover:read", args),
     listManual: () => ipcRenderer.invoke("cover:listManualCovers"),
     exists: (args) => ipcRenderer.invoke("cover:exists", args),
-    /**
-     * 阶段 A：按景点名称查 suggestpoi.json → 地址 / 景点候选列表；
-     * UI 在地址列表里选中一个 place 后再调 searchCtripLibraryImages 走阶段 B。
-     */
     searchCtripLibraryPlaces: (args) => ipcRenderer.invoke("cover:searchCtripLibraryPlaces", args),
-    /**
-     * 阶段 B：按已选 place 取该地址下的携程图库图片列表；
-     * 链路：searchImage → getImageInfo（BrowserView 内联 fetch）。
-     */
     searchCtripLibraryImages: (args) => ipcRenderer.invoke("cover:searchCtripLibraryImages", args),
   },
   events: {

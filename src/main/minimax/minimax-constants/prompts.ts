@@ -1,15 +1,5 @@
+// 定义产品运营助手的提示词和可用指令。
 import { PLATFORM_HOTEL_GUIDE } from "../../../shared/platform-hotel-rules.js";
-/**
- * MiniMax / Evolink 各类系统 prompt：
- *   - writablePatchGuide、outputGuide：作为 systemPrompt 内部组装段，本身不导出；
- *   - systemPrompt：主规划对话的核心 system prompt，由核心规则 + 文案风格 +
- *     可写路径 + 输出指南拼接而成；
- *   - diagnosisSystemPrompt：失败诊断器专用 prompt；
- *   - subtitleSystemPrompt：单字段副标题生成专用 prompt；
- *   - disambiguateSystemPrompt(kind)：VBK 下拉候选消歧的 kind-aware prompt。
- *
- * 文件内字符串均为字面量，零运行时代价；可被多个 MiniMax 调用入口共享。
- */
 
 import { APP_NAME } from "../../../shared/brand.js";
 import { ITINERARY_DAY_TITLE_FORMAT_GUIDE } from "../../../shared/itinerary-day-title.js";
@@ -69,7 +59,7 @@ const outputGuide = `${PRIVATE_TOUR_COPY_GUIDE}\n只输出一个 JSON 对象，�
   { currency:"CNY", adult:成人价(>0), child:儿童价(>=0), minimumTravelers:起订人数(正整数), cost?:{ adult:成人成本(>=0), child:儿童成本(>=0), singleSupplement:单房差(>=0), childBed:加床费(>=0) } }
 约束：cost.adult 不可超过 adult；价格按人均填写；minimumTravelers 固定为 1。
 
-产品形态硬规则：私家团每天专车接送且必须有用车资源组；半自助部分日期自由活动、其余日期专车接送；自由行每天自由活动；跟团游必须包含随团导游。跟团游 / 半自助的销售控制必须选择拼小团=是、参加广场拼团=是、最大拼团人数=8。
+产品形态硬规则：私家团每天专车接送且必须有用车资源组；半自助部分日期自由活动、其余日期专车接送；自由行每天自由活动；跟团游必须包含随团导游。跟团游的销售控制遵循已保存的运营选择；没有人工选择时，跟团游和半自助沿用拼小团、参加广场拼团和最大拼团人数 8 的配置。
 
 【/commercial/inventory】value 必须是对象：
   { startDate:"YYYY-MM-DD", endDate:"YYYY-MM-DD", dailyQuota:每日配额(正整数) }
@@ -166,12 +156,6 @@ export const subtitleSystemPrompt = `你是 ${APP_NAME} 的旅游产品运营助
 3. 不得编造未核查的价格、酒店名称、导游信息、供应商 / 资源 ID 或联系人。
 4. 只调用 submit_subtitle 工具返回 {subtitle}，不要输出任何解释文字或其它字段。`;
 
-/**
- * 为 VBK 下拉候选项消歧（disambiguate）工具调用生成系统 prompt：
- *   - 基础规则要求模型只从 candidates 中选最像 desired 的一项，必要时返回空串；
- *   - 按 kind（province / city / spot / station）追加专项约束，例如剔除「朝鲜-/韩国-」等境外前缀。
- * 返回完整 system 文本，供 orchestrator 注入到 MiniMax 对话。
- */
 export function disambiguateSystemPrompt(kind: DisambiguateRequest["kind"]): string {
   const base = `你是 ${APP_NAME} 选择辅助器。产品 JSON 里有一个“期望值”desired，VBK 下拉返回了一组 candidates，其中可能是同一实体的不同名称、拼写变体、括号别名、上级城市。
 你必须从 candidates 里选出最像 desired 的一项（文本完全一致或者 1-2 个字之差 / 仅括号不同 / 仅上下级区别），如果有多个同等候选，选产品 JSON 上下文最契合的那一个。**绝对不要勉强选一个完全不相关的项**；如果都不像，返回 pickedText 为空串并在 reasoning 里说明原因。confidence 必须是 0 到 1 的数，表示你对所选候选就是 desired 所指地点的把握；未选择时填 0。`;

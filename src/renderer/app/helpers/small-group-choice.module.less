@@ -1,0 +1,12 @@
+// 拼小团单选、联动信息与错误提示的紧凑布局。
+.field {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  margin: 10px 0 0;
+}
+.options { display: flex; gap: 16px; }
+.field .options label { display: inline-flex; align-items: center; gap: 4px; }
+.field p { margin: 4px 0 0; font-size: 12px; }
+.warning { color: var(--warning, #a16207); }
+.error { color: var(--destructive, #dc2626); }

@@ -1,18 +1,6 @@
-import { normalisePlatformHotelProduct } from "../../../../shared/platform-hotel-rules.js";
-/**
- * 完整录入与单阶段修复共用 fillMap：把 presentation / itinerary / package /
- * pricingInventory / terms / hotelResource / vehicleResource / preflight
- * 各阶段的 fill 函数集中起来，runner 按执行计划挑选使用。
- *
- *   - presentation / itinerary：仍走带 rewrite 的填表函数（与 run() 一致）；
- *   - hotelResource / vehicleResource：run 完毕后会把回填的 resourceId /
- *     resourceName / hotelTier / diamond / candidates 写回 productData，
- *     让后续阶段 / UI 立刻生效；
- *   - trafficLine：调 ensureTrafficLinePhase 并把 checkpoint 里的
- *     children[].childProductId 推给 browser.addPinnedProductId；
- *   - 其余阶段直接调对应 ensure*Api。
- */
+// 将各录入阶段连接到已解析产品与当前自动化会话。
 
+import { normalisePlatformHotelProduct } from "../../../../shared/platform-hotel-rules.js";
 import type { AutomationRunContext } from "../automation.main.context.js";
 import { fillPresentationWithSensitiveRewrite } from "../presentation-sensitive-rewrite.js";
 import { fillItineraryWithSensitiveRewrite } from "../itinerary-sensitive-rewrite.js";
@@ -41,13 +29,7 @@ import type { ProductDetail } from "../../../../shared/contracts.js";
 import type { z } from "zod";
 import type { productSchema } from "../../schema/schema-definitions/product.js";
 
-/**
- * ParsedProduct is the zod-inferred type from productSchema (the source of truth
- * for parseProduct). Importing the schema directly here avoids dragging
- * parseProduct across the sub-directory while keeping full type fidelity.
- */
 export type ParsedProduct = z.infer<typeof productSchema>;
-// `ParsedProduct` is local; the import below was a mislabeled duplicate.
 
 export interface FillMapContext {
   ctx: AutomationRunContext;
@@ -105,7 +87,7 @@ export function buildFillMap(args: FillMapContext): Record<string, FillFn> {
     localProductId,
     product: productData,
     log,
-    executeItinerary: () => fillItineraryDraftApi(page, productData, {
+    executeItinerary: () => fillItineraryDraftApi(page, { ...productData, diagnostics: args.productDetail?.product.diagnostics }, {
       disambiguator: ctx.disambiguator,
       productId: productId ?? "",
       readOnlyBeforeWrite: /VBK 行程关联保存.*超时/u.test(
@@ -113,7 +95,6 @@ export function buildFillMap(args: FillMapContext): Record<string, FillFn> {
     }),
     dbUpdate: (id, updatedProduct, status) => writeAutomationProduct(ctx, id, updatedProduct, status),
   });
-  /** 审核提交前把命中路径的行程文案改好、重存草稿，再重试审核；只读校验驳回时可安全重试。 */
   const submitItineraryReview = () => runItineraryReviewWithCopyRepair({
     ctx,
     localProductId,
@@ -217,10 +198,6 @@ export function buildFillMap(args: FillMapContext): Record<string, FillFn> {
   };
 }
 
-/**
- * 子产品行程与线路审核前校验被平台以非法关键词驳回时的自动修复能力：
- * 定点改写命中文案并重试；平台点名的词同时沉淀到本地行程词库。
- */
 function trafficCopyRepair(
   ctx: AutomationRunContext,
   localProductId: string,
@@ -234,7 +211,9 @@ function trafficCopyRepair(
       for (const word of words) {
         try {
           ctx.db.recordCopyFeedback({ word, module: "itinerary", paths, source: "traffic-line", detail });
-        } catch { /* 学习失败不影响本次修复。 */ }
+        } catch {
+          log("行程文案已改写，但平台反馈词未能保存。", "warning");
+        }
       }
       log(`平台驳回子产品行程文案「${words.join("、")}」，已自动改写 ${paths.join("、")} 并重试保存`, "warning");
       ctx.emit(localProductId);
@@ -251,7 +230,6 @@ export interface HotelResourceFillResult {
   dailyCandidates?: unknown;
 }
 
-/** 把 ensureHotelResourceApi 返回值写回 productData.operations.hotelResource。 */
 export function applyHotelResourceResult(
   ctx: AutomationRunContext,
   localProductId: string,

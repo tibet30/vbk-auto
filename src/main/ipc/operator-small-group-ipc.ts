@@ -1,13 +1,13 @@
 // 保存运营修改的拼小团选择并启动新的规划与确认循环。
 import type { MainIpcContext } from "./context.js";
-import { secureIpcMain } from "../infrastructure/ipc-sender.js";
+import { secureIpcMain as ipcMain } from "../infrastructure/ipc-sender.js";
 import { productNotFound } from "../infrastructure/db-errors.js";
 import { applyOperatorSmallGroupEdit } from "../operations/operator-small-group-edit.js";
 import { operatorSmallGroupChoice, requiresOperatorSmallGroup } from "../../shared/operator-small-group.js";
 import { record } from "../../shared/product-storage-projection.js";
 
 export function registerOperatorSmallGroupIpc(context: MainIpcContext): void {
-  secureIpcMain.handle("products:updateOperatorSmallGroup", async (_event, id: string, value: boolean, version: number) => {
+  ipcMain.handle("products:updateOperatorSmallGroup", async (_event, id: string, value: boolean, version: number) => {
     await context.desktopAccess.assertAllowed("修改拼小团选择");
     context.productWorkflows.assertIdle(id, "manual");
     const owner = context.getExtensionUserId();

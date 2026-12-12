@@ -35,6 +35,13 @@ type DrivingDay = {
 
 const ROAD_DISTANCE_FACTOR = 1.35;
 const AVERAGE_SPEED_KMH = 45;
+const NON_ROAD_TRANSFER = /(?:乘坐?|搭乘|换乘|转乘)\s*(?:高铁|动车|火车|列车|飞机|航班|轮渡|渡轮|游轮|邮轮)|直飞|飞(?:往|抵|赴|到)|(?:高铁|动车|火车|列车|飞机|轮渡|渡轮)\s*(?:前往|抵达|到达|去|至)/u;
+const SHORT_FLIGHT_LEG = /(?:^|[-—–→，,。；;：:|｜\n])\s*飞(?!来|越|跃|行|天|瀑|鸟)\p{Script=Han}{2,}/u;
+const DISTANCE_LABEL = /(?:行车里程|行驶距离|驾车里程)\s*[:：]?\s*(?:约\s*)?/u.source;
+const DURATION_LABEL = /(?:行车时间|行驶时间|驾车时间|车程)\s*[:：]?\s*(?:约\s*)?/u.source;
+const RANGE_SEPARATOR = /\s*(?:[-–—－~～至到]|或)\s*(?:约\s*)?\d/u.source;
+const LEADING_RANGE = new RegExp(`(?:${DISTANCE_LABEL}|${DURATION_LABEL})\\d+(?:\\.\\d+)?${RANGE_SEPARATOR}`, "u");
+const TRAILING_RANGE = new RegExp(`^${RANGE_SEPARATOR}`, "u");
 
 export function estimateDailyDrive(product: DailyDrivingProduct, day: DrivingDay): DailyDrivingEstimate | undefined {
   const transport = product.operations?.transport;
@@ -43,9 +50,11 @@ export function estimateDailyDrive(product: DailyDrivingProduct, day: DrivingDay
   const source = originalOvernightRoute(product, day) ?? "";
   const hasRemoval = source && trustedOperatorItineraryRemovals(product).some((entry) => entry.day === day.day);
   const provided = hasRemoval ? undefined : operatorEstimate(source);
+  if (provided === "range") return;
   if (provided) return provided;
 
-  if (/(乘坐?|搭乘|换乘|转乘)(?:高铁|动车|火车|飞机|航班|轮渡|游轮)/u.test((day.title ?? "") + "\n" + source)) return;
+  const route = `${day.title ?? ""}\n${source}`;
+  if (NON_ROAD_TRANSFER.test(route) || SHORT_FLIGHT_LEG.test(route)) return;
   const spots = itineraryAttractions(day.spots);
   if (spots.length < 2 || spots.some((spot) => spot.relation === "or")) return;
 
@@ -64,9 +73,12 @@ export function estimateDailyDrive(product: DailyDrivingProduct, day: DrivingDay
   return { distanceKm, durationMinutes, source: "coordinates" };
 }
 
-function operatorEstimate(source: string): DailyDrivingEstimate | undefined {
-  const distances = [...source.matchAll(/(?:行车里程|行驶距离|驾车里程)\s*[:：]?\s*(?:约\s*)?(\d+(?:\.\d+)?)\s*(?:公里|km)/giu)];
-  const durations = [...source.matchAll(/(?:行车时间|行驶时间|驾车时间|车程)\s*[:：]?\s*(?:约\s*)?(?:(\d+(?:\.\d+)?)\s*(?:小时|时)\s*(?:(\d+)\s*分(?:钟)?)?|(\d+)\s*分(?:钟)?)(?!\s*[-~～至到]\s*\d)/gu)];
+function operatorEstimate(source: string): DailyDrivingEstimate | "range" | undefined {
+  if (LEADING_RANGE.test(source)) return "range";
+  const distances = [...source.matchAll(new RegExp(`${DISTANCE_LABEL}(\\d+(?:\\.\\d+)?)\\s*(?:公里|km)`, "giu"))];
+  const durations = [...source.matchAll(new RegExp(`${DURATION_LABEL}`
+    + /(?:(\d+(?:\.\d+)?)\s*(?:小时|时)\s*(?:(\d+)\s*分(?:钟)?)?|(\d+)\s*分(?:钟)?)/u.source, "gu"))];
+  if ([...distances, ...durations].some((match) => TRAILING_RANGE.test(source.slice(match.index + match[0].length)))) return "range";
   if (distances.length !== 1 || durations.length !== 1) return;
   const [distance] = distances;
   const [duration] = durations;

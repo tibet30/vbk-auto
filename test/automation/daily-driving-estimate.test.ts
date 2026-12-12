@@ -112,3 +112,28 @@ for (const mode of ["正常", "校验丢里程", "回读丢耗时"] as const) {
     }
   });
 }
+
+test("禁止把飞行、高铁或轮渡两端的景点距离换算为公路里程", () => {
+  for (const leg of ["飞往景点乙", "飞景点乙", "直飞景点乙", "高铁前往景点乙", "乘坐高铁前往景点乙", "乘轮渡到达景点乙"]) {
+    const product = { operations: transport, basicInfo: { userIdea: `D1 景点甲-${leg}-景点丙` } };
+    assert.equal(estimateDailyDrive(product, scenicDay), undefined, leg);
+  }
+  const roadOnly = { ...scenicDay, title: "景点甲-飞来寺-景点丙" };
+  assert.equal(estimateDailyDrive({ operations: transport }, roadOnly)?.source, "coordinates");
+});
+
+test("车程区间不能被截成单值或被坐标估算替代", () => {
+  for (const time of ["2小时30分到3小时", "2小时30分钟至3小时", "45分钟至1小时", "2–3小时"]) {
+    const product = { operations: transport, basicInfo: { userIdea: `D1 景点甲-景点乙，行车里程：200公里，车程：${time}` } };
+    assert.equal(estimateDailyDrive(product, scenicDay), undefined, time);
+  }
+});
+
+test("里程区间不能被坐标估算替代，单一里程仍使用运营数据", () => {
+  for (const distance of ["180–200公里", "180公里至200公里"]) {
+    const product = { operations: transport, basicInfo: { userIdea: `D1 景点甲-景点乙，行车里程：${distance}，车程：3小时` } };
+    assert.equal(estimateDailyDrive(product, scenicDay), undefined, distance);
+  }
+  const product = { operations: transport, basicInfo: { userIdea: "D1 景点甲-景点乙，行车里程：180公里，车程：3小时" } };
+  assert.deepEqual(estimateDailyDrive(product, scenicDay), { distanceKm: 180, durationMinutes: 180, source: "operator" });
+});

@@ -1,3 +1,4 @@
+// 验证文档导入交互、创建确认与拖放错误处理。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
@@ -26,12 +27,17 @@ test('上传文档后多轮讨论，修改并确认信息后才创建产品', as
     assert.equal(sizes.padding, '12px');
     await page.getByRole('textbox', { name: /^规划想法/ }).fill('第一天三峡之巅；第二天巫峡');
     await page.getByRole('button', { name: '确认并创建' }).click();
+    assert.equal(await page.getByRole('alert').count(), 1);
+    assert.match(await page.getByRole('alert').textContent() ?? '', /请选择是否拼小团/);
+    assert.equal(await page.evaluate(() => (window as any).created), undefined);
+    await page.getByRole('group', { name: /是否拼小团/ }).getByRole('radio', { name: '否', exact: true }).check();
+    await page.getByRole('button', { name: '确认并创建' }).click();
     assert.match(await page.getByRole('alert').textContent() ?? '', /请先勾选/);
     assert.equal(await page.evaluate(() => (window as any).created), undefined);
     await page.getByLabel('我已核对以上创建信息').check();
     await page.getByRole('button', { name: '确认并创建' }).click();
     const created = await page.evaluate(() => (window as any).created);
-    assert.deepEqual(created, { destination: '重庆', productForm: 'groupTour', days: 2, userIdea: '第一天三峡之巅；第二天巫峡' });
+    assert.deepEqual(created, { destination: '重庆', productForm: 'groupTour', days: 2, userIdea: '第一天三峡之巅；第二天巫峡', operatorSplitGroup: false });
     await page.setViewportSize({ width: 390, height: 900 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.deepEqual(errors, []);

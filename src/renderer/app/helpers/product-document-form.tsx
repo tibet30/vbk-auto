@@ -85,7 +85,9 @@ export function ProductDocumentForm({ submitting, mode, onModeChange, onCancel, 
     setAttempted(true);
     if (missing.destination || missing.productForm || missing.days) { setError('请补全标出的创建信息。'); return; }
     const input: CreateProductInput = { destination: brief.destination, productForm: brief.productForm as ProductForm, days: brief.days!, userIdea: brief.userIdea, operatorSplitGroup: needsSmallGroupChoice ? smallGroup : undefined };
-    const first = Object.values(validateProductBrief(input))[0];
+    const fieldErrors = validateProductBrief(input);
+    if (fieldErrors.operatorSplitGroup) { setError(''); return; }
+    const first = Object.values(fieldErrors)[0];
     if (first) { setError(first); return; }
     if (!reviewed) { setError('请先勾选“我已核对以上创建信息”。'); return; }
     onSubmit(input);

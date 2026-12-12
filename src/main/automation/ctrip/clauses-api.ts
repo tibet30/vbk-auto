@@ -1,11 +1,4 @@
-/**
- * VBK 新版结构化条款接口。
- *
- * 契约来源：真实 newResourceClause 页面与 tour-chrome-extension 的
- * saveClauses.ts。通过统一账号会话请求保存并回读，无需页面执行上下文。
- * 常量表见 clause-defaults.ts，此处经 re-export 保持调用方路径不变。
- */
-
+// 生成、保存并回读携程结构化产品条款。
 import { vbkSessionRequest, type VbkSessionRequestBrowser } from "../../infrastructure/vbk-session-request.js";
 import {
   ensureOptionalClause,
@@ -91,7 +84,6 @@ export async function saveStructuredProductClauses(
     setValue: setClauseComponentValue,
   };
   const savedTabs: Array<{ tabEnum: number; packageId: unknown; itemCount: number }> = [];
-  // VBK 会在保存其它页签时做跨页校验；先落住宿费用页，避免“请勾选住宿条款”。
   for (const tabEnum of [2, 1, 3, 4]) {
     const productClause = await helpers.request(
       "https://online.ctrip.com/restapi/soa2/15638/listProductClauses",
@@ -114,10 +106,6 @@ export async function saveStructuredProductClauses(
       "text/plain;charset=UTF-8",
     );
     let items = helpers.format(clausePackage.clauseTypeDtos);
-    // 出境签证的国家以 VBK 自己算出的 visaInfos 为准：申根多国会归并成「申根国」，
-    // 而不是产品目的地国家。沿用省份推导出的国家名会被平台判为「途径国家签证未维护」。
-    // 只有出境产品才写这条条款：境内产品的 additionalInfoDto 也可能带 visaInfos，
-    // 按它写会把出境签证条款写进境内产品。
     const visaCountryText = tabEnum === 2 && overseasCountry ? outboundVisaCountryText([central, clausePackage], overseasCountry) : "";
     const outboundVisaIds = visaCountryText ? [requiredIds.outboundVisaExcluded] : [];
     const tabDefaultIds = [...(defaultSelectedClauseIds[tabEnum] ?? []), ...outboundVisaIds]
@@ -267,20 +255,15 @@ export async function saveStructuredProductClauses(
   return { savedTabs };
 }
 
-/**
- * 出境签证条款的国家文案取平台条款接口回传的 visaInfos：
- * 申根多国（冰岛、挪威）会被平台归并成「申根国」，与产品单一目的地国家或省份集合都不同。
- * 平台在 listProductClauses 的 centralDataDto 与 getClausePackage 的回传里都可能带这份信息，
- * 两处都读，先取到的即为准；visaInfos 缺省时退回 visaCountries 的取值，
- * 仍缺省才用调用方按省份推导的国家名兜底。
- */
 function outboundVisaCountryText(sources: ReadonlyArray<ClauseRecord | undefined>, fallbackCountry: string): string {
-  for (const source of sources) {
-    const info = source?.additionalInfoDto;
-    if (!info || typeof info !== "object") continue;
+  const additionalInfo = sources.map((source) => source?.additionalInfoDto)
+    .filter((info) => info && typeof info === "object");
+  for (const info of additionalInfo) {
     const fromInfos = Array.isArray(info.visaInfos)
       ? info.visaInfos.map((value: unknown) => String(value ?? "").trim()).filter(Boolean) : [];
     if (fromInfos.length) return [...new Set(fromInfos)].join("、");
+  }
+  for (const info of additionalInfo) {
     const fromCountries = info.visaCountries && typeof info.visaCountries === "object"
       ? Object.values(info.visaCountries).map((value) => String(value ?? "").trim()).filter(Boolean) : [];
     if (fromCountries.length) return [...new Set(fromCountries)].join("、");

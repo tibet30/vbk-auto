@@ -1,3 +1,4 @@
+// 验证境内外产品使用各自的条款模板与签证国家字段。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { OVERSEAS_CLAUSE_ALTERNATIVES, saveStructuredProductClauses } from "../../src/main/automation/ctrip/clauses-api.js";
@@ -22,8 +23,6 @@ test("境外条款包缺少境内必选条款时，改选出境模板的同语�
 });
 
 test("出境签证国家取平台 visaInfos：申根多国归并成「申根国」，不写产品省份里的国家名", async () => {
-  // 冰岛→挪威实跑：getClausePackage 的 additionalInfoDto.visaInfos=["申根国"]。
-  // 旧逻辑按省份写「冰岛、挪威」被平台判「途径国家签证未维护」拒绝保存；必须用平台归并后的签证国家。
   const { client, saved } = noPageClauseClient(false, true, { overseasTemplate: true, visaInfos: ["申根国"] });
   await saveStructuredProductClauses(client, "83730911", { productForm: "groupTour", overseasCountry: "冰岛、挪威" });
   const visa = saved.get(2)?.find(item => item.clauseItemId === 613);
@@ -31,7 +30,6 @@ test("出境签证国家取平台 visaInfos：申根多国归并成「申根国�
 });
 
 test("visaInfos 只由 getClausePackage 回传时同样取到申根国", async () => {
-  // 平台把签证国家放在哪个接口不确定：listProductClauses 的 centralDataDto 与 getClausePackage 的回传都要读。
   const { client, saved } = noPageClauseClient(false, true, { overseasTemplate: true, visaInfos: ["申根国"], visaInfosOn: "package" });
   await saveStructuredProductClauses(client, "83730911", { productForm: "groupTour", overseasCountry: "冰岛、挪威" });
   const visa = saved.get(2)?.find(item => item.clauseItemId === 613);
@@ -39,8 +37,6 @@ test("visaInfos 只由 getClausePackage 回传时同样取到申根国", async (
 });
 
 test("境内产品不因平台回传 visaInfos 写入出境签证条款", async () => {
-  // 境内产品的条款包里也可能带 visaInfos 与未勾选的出境签证条款；出境签证条款只对出境产品写，
-  // 否则境内产品会多勾一条出境条款。
   const { client, saved } = noPageClauseClient(false, true, { visaClause: true, unselected: [613], visaInfos: ["申根国"] });
   await saveStructuredProductClauses(client, "79232466", { productForm: "privateTour" });
   assert.ok(!idsOf(saved, 2).includes(613));
@@ -74,4 +70,22 @@ test("真实出境条款包里，每个默认条款要么存在、要么有出�
     }
   }
   assert.deepEqual(unresolved, [], "这些默认条款在出境条款包里不存在且没有登记替代，保存时会报「VBK 条款包缺少必选条款」");
+});
+
+test("条款包 visaInfos 优先于列表的 visaCountries，并在两处都缺 visaInfos 时保留兜底", async () => {
+  for (const visaInfos of [["申根国"], undefined]) {
+    const { client, saved } = noPageClauseClient(false, true, { overseasTemplate: true, visaInfos, visaInfosOn: "package" });
+    const fetch = client.vbkSessionFetch;
+    client.vbkSessionFetch = async (request) => {
+      const response = await fetch(request);
+      if (request.endpoint.endsWith("listProductClauses")) {
+        response.payload.centralDataDto.additionalInfoDto.visaCountries = { IS: "冰岛", NO: "挪威" };
+      }
+      return response;
+    };
+    await saveStructuredProductClauses(client, "83730911", { productForm: "groupTour", overseasCountry: "冰岛" });
+    const visa = saved.get(2)?.find(item => item.clauseItemId === 613);
+    assert.equal(visa?.elementDtos.find((element: any) => element.componentCode === "outboundvisacontent")?.value,
+      visaInfos ? "申根国" : "冰岛、挪威");
+  }
 });

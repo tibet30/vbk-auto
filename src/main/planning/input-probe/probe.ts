@@ -1,6 +1,6 @@
-// 逐项向 VBK 核验产品输入里的城市：住宿城市先自动归一（去后缀、AI 在 VBK 候选内选择，且必须重新核验通过），修不了的带修改建议报告出来。
+// 核验接团和逐晚住宿城市，复查自动修正并报告待决项。
 import { candidateCities, crossCountrySuggestion, inputProbeSuggestions, stripTransferSuffix } from "./suggest.js";
-import { probeFingerprint, probeSubjects } from "./inputs.js";
+import { crossCountryCityEvidence, probeFingerprint, probeSubjects } from "./inputs.js";
 import { applyInputProbePatch } from "./patch.js";
 import { countryNameFromProvince, isChinaMainlandProvinceName, isOverseasPlaceName, provinceIncludesCountry, provinceIsCountryNames } from "../../../shared/destination-region.js";
 import { isChinaCountryName, toPlatformShortLocationName } from "../../../shared/location-short-name.js";
@@ -13,25 +13,21 @@ type Json = Record<string, unknown>;
 
 const record = (value: unknown): Json => (value && typeof value === "object" && !Array.isArray(value) ? value as Json : {});
 
-/** 省份字段的处置建议：境内按省份改，境外只填国家名。 */
 function provinceHint(province: string): string {
   return isChinaMainlandProvinceName(province)
     ? "请确认城市名是否写错，或把省份改成该城市实际所在的省份"
     : "境外产品的省份只填国家名，请确认这个城市是否属于该国家";
 }
 
-function friendlyReason(message: string, province: string): string {
+function friendlyReason(message: string, province: string, allowCrossCountry: boolean): string {
   const matchCount = Number(message.match(/无法唯一匹配：(\d+) 个规范候选/u)?.[1] ?? Number.NaN);
   const candidates = (message.match(/候选：([^。]+)/u)?.[1]?.trim() ?? "").replace(/\(ID=\d+\)/gu, "");
   if (candidates && candidates !== "无同名候选") {
     if (matchCount > 1) return `VBK 里有多个同名城市（${candidates}），无法确定是哪一个`;
-    // 境外产品的省份字段只存国家：候选的国家与字段值对不上时，说清是省份写法的问题。
     const candidateCountry = candidates.split("/")[0] ?? "";
     if (!isChinaMainlandProvinceName(province) && candidateCountry
       && !provinceIncludesCountry(candidateCountry, province)) {
-      // 产品省份本身是国家、城市却在另一个公认国家 → 跨国行程，建议把该国加进省份；
-      // 省份写成州名/别称（伊尔库茨克州）则仍按省份写法问题提示。
-      if (provinceIsCountryNames(province) && isOverseasPlaceName(candidateCountry)) {
+      if (allowCrossCountry && provinceIsCountryNames(province) && isOverseasPlaceName(candidateCountry)) {
         return `VBK 里有这个城市（${candidates}），国家是${candidateCountry}，不在产品省份「${province}」内；若行程确实到了${candidateCountry}，把它加进产品省份`;
       }
       return `VBK 里有这个城市（${candidates}），但和产品省份「${province}」对不上；境外产品的省份请只填国家名`;
@@ -40,10 +36,6 @@ function friendlyReason(message: string, province: string): string {
   }
   if (/城市列表没有|不在 VBK 城市列表|无同名候选/u.test(message)) return "VBK 城市库里没有这个城市";
   return "VBK 里没有唯一匹配的城市";
-}
-
-function problemText(subject: InputProbeSubject, reason: string, province: string): string {
-  return `${subject.field}「${subject.value}」不能用：${friendlyReason(reason, province)}`;
 }
 
 async function verify(remote: InputProbeRemote, city: string, subject: InputProbeSubject): Promise<InputProbeCity | undefined> {
@@ -128,13 +120,14 @@ export async function probeProductInputs(
       }
     }
     if ("city" in resolved) continue;
-    const countryMismatch = /候选：/u.test(resolved.failure);
+    const countryMismatch = /候选：\s*(?!无同名候选)\S/u.test(resolved.failure);
     if (subject.id === "anchor") provinceBlocked = countryMismatch;
     else if (provinceBlocked && countryMismatch) continue;
-    // 跨国自动归一：境外产品省份已是国家，但该城市在 VBK 唯一属于另一个公认国家，
-    // 把该国家加进产品省份后重核验通过即自动采纳（加国家只放宽接受范围，不改任何城市或行程）。
-    const cross = countryMismatch ? await crossCountrySuggestion(remote, subject, province) : undefined;
-    if (cross && cross.patch.kind === "addProvinceCountry") {
+    const evidence = countryMismatch && provinceIsCountryNames(province) ? crossCountryCityEvidence(working, subject) : "";
+    const matchesEvidence = Boolean(evidence) && sameShortName(evidence, subject.value);
+    const contradictsEvidence = Boolean(evidence) && !matchesEvidence;
+    const cross = countryMismatch && !contradictsEvidence ? await crossCountrySuggestion(remote, subject, province) : undefined;
+    if (matchesEvidence && cross?.patch.kind === "addProvinceCountry") {
       const nextProvince = String(record(applyInputProbePatch(working, cross.patch).basicInfo).province ?? "");
       const repaired = await remote.lookup(subject.value, subject, nextProvince).catch((error: unknown) => {
         if (error instanceof InputProbeMismatch) return undefined;
@@ -144,8 +137,6 @@ export async function probeProductInputs(
         autoFixes.push({ id: subject.id, field: subject.field, from: subject.value, to: cross.patch.country, via: "crossCountry", patch: cross.patch });
         working = applyInputProbePatch(working, cross.patch);
         province = nextProvince;
-        // 接团城市跨国补齐后省份已是完整国家集合，后续城市的国家不符要照常报出来，
-        // 不能继续按「省份写错」压掉。
         if (subject.id === "anchor") provinceBlocked = false;
         continue;
       }
@@ -161,7 +152,9 @@ export async function probeProductInputs(
       id: subject.id,
       field: subject.field,
       value: subject.value,
-      problem: problemText(subject, resolved.failure, province),
+      problem: contradictsEvidence
+        ? `${subject.field}「${subject.value}」与原文中的「${evidence}」不一致，请核对行程。`
+        : `${subject.field}「${subject.value}」不能用：${friendlyReason(resolved.failure, province, Boolean(cross))}`,
       stage: subject.stage,
       suggestions: [...(cross ? [cross] : []), ...inputProbeSuggestions(subject, cities, province)],
     });

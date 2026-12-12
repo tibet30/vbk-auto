@@ -7,6 +7,7 @@ import {
 import { selectAdministrativeCity } from "../../src/main/automation/ctrip/basic-info/administrative-city.js";
 import { routeLocationBlockers } from "../../src/shared/route-location-evidence.js";
 import { applyInputProbePatch } from "../../src/main/planning/input-probe/patch.js";
+import { probeFingerprint } from "../../src/main/planning/input-probe/inputs.js";
 import { probeProductInputs } from "../../src/main/planning/input-probe/probe.js";
 import { buildProductSnapshot } from "../../src/main/infrastructure/database/parts/product-draft.js";
 import { InputProbeMismatch, type InputProbeCity, type InputProbeRemote } from "../../src/main/planning/input-probe/types.js";
@@ -30,7 +31,6 @@ test("城市国家门禁按国家集合放行：多国产品接受别国城市�
 });
 
 test("多国产品里常见同名城市（维克）按主国家解析，不被次国家同名拖成歧义", () => {
-  // 「维克」在挪威有多个同名城市，加挪威后整组国家里有 4 个；但它在主国家冰岛内唯一，按冰岛解析。
   const many = [
     { cityId: 9195, cityName: "维克", provinceName: "南部区", countryName: "冰岛" },
     { cityId: 7001, cityName: "维克", provinceName: "诺尔兰郡", countryName: "挪威" },
@@ -186,8 +186,6 @@ test("多国产品地域门：已绑定 POI 的国家落在产品国家集合内
 });
 
 test("境外景点在当天有路线证据收据时也不被省级行政门误判（境外无省级节点）", () => {
-  // 跨国日已生成 routeLocations 收据 → hadRouteEvidence=true；境外景点无法满足任何省级正面证据，
-  // 旧逻辑会把雷克雅未克的哈帕音乐厅全判缺项。国家在集合内即视为地域确证。
   const product = {
     basicInfo: { province: "冰岛、挪威", destination: "冰岛" },
     itinerary: [
@@ -232,13 +230,11 @@ function swedenRemote(): InputProbeRemote {
 }
 
 test("接团城市跨国补齐后，后续城市的国家不符不再被当成省份写错压掉", async () => {
-  // 接团城市在挪威（省份只写冰岛）时先补挪威；省份补全后，住宿城市在瑞典也必须照常处理，
-  // 不能因为接团城市曾经对不上省份就把后面的国家不符全部静默跳过。
   const detail = buildProductSnapshot({ destination: "冰岛", days: 2, productForm: "privateTour" });
   const value = detail.product as Record<string, any>;
   Object.assign(value.basicInfo, {
     days: 2, nights: 1, meetingCity: "特罗姆瑟", destinationCity: "特罗姆瑟", province: "冰岛",
-    userIdea: "D1：特罗姆瑟接机\nD2：斯德哥尔摩-送机",
+    userIdea: "D1：特罗姆瑟接机-住宿斯德哥尔摩\nD2：斯德哥尔摩-送机",
   });
   Object.assign(value.operations, { pickupCity: "特罗姆瑟" });
   value.itinerary = [
@@ -249,4 +245,18 @@ test("接团城市跨国补齐后，后续城市的国家不符不再被当成�
   assert.deepEqual(report.findings, [], "两个城市都归一到可核验的国家");
   const countries = report.autoFixes.filter((fix) => fix.patch.kind === "addProvinceCountry").map((fix) => fix.to);
   assert.deepEqual(countries, ["挪威", "瑞典"], "接团城市补挪威后，住宿城市的瑞典也要被补上");
+});
+
+test("当晚原文与住宿城市冲突时，不追加错填城市的国家", async () => {
+  const input = iceland("斯德哥尔摩");
+  const report = await probeProductInputs(swedenRemote(), input);
+  assert.equal(report.autoFixes.some((fix) => fix.patch.kind === "addProvinceCountry"), false);
+  const stay = report.findings.find((finding) => finding.id === "stay-2");
+  assert.ok(stay);
+  assert.ok(stay.suggestions.every((suggestion) => suggestion.patch.kind !== "addProvinceCountry"));
+  const revised = structuredClone(input);
+  revised.basicInfo.userIdea = input.basicInfo.userIdea.replace("入住特罗姆瑟", "入住斯德哥尔摩");
+  assert.notEqual(probeFingerprint(input), probeFingerprint(revised));
+  const verified = await probeProductInputs(swedenRemote(), revised);
+  assert.ok(verified.autoFixes.some((fix) => fix.patch.kind === "addProvinceCountry" && fix.to === "瑞典"));
 });

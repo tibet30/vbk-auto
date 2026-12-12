@@ -1,3 +1,4 @@
+// 将酒店规则所需的住宿城市和晚数同步到携程资源行程段。
 import { ensurePlatformHotelRulesApi } from "./hotel-rule-api.js";
 import { platformHotelStayGroups } from "../../../shared/platform-hotel-rules.js";
 import { toPlatformShortLocationName } from "../../../shared/location-short-name.js";
@@ -5,7 +6,6 @@ import { toVbkCityName } from "../../../shared/region-overrides.js";
 import { HOTEL_RESOURCE_CANDIDATE_COUNT, HOTEL_RESOURCE_MIN_CANDIDATE_COUNT } from "../../../shared/hotel-candidate-counts.js";
 import { buildLodgingResourceSegment, getProductSegmentsApi, resolveResourceSegmentCityApi, saveProductSegmentApi, segmentsFromPayload } from "./vehicle-resource-api.js";
 
-/** Save platform automatic matching rules, then read them back before completion. */
 export async function ensureHotelResourceApi(
   page: any,
   product: any,
@@ -15,7 +15,6 @@ export async function ensureHotelResourceApi(
   return ensurePlatformHotelRulesApi(page, product, productId);
 }
 
-/** Keep the full-trip package/vehicle segment separate from lodging rules. */
 export async function normalizeHotelResourceLayout(args: {
   page: any;
   productId: string;
@@ -24,15 +23,12 @@ export async function normalizeHotelResourceLayout(args: {
   source: "ctrip" | "package-api" | "rules";
   province?: string;
   provinceForCity?: (cityName: string, dayNumbers?: number[]) => string | undefined;
-  /** 已确认的住宿地 → VBK 城市（含行政父级回退：川主寺 → 松潘），按产品原名索引。 */
   knownCity?: (sourceCity: string) => any;
   onResolvedCity?: (sourceCity: string, city: any) => void;
 }) {
-  // 平台酒店规则的住宿城市按 VBK 可写城市回读：万州等直辖市下辖区县落到重庆。
   const expected = args.source === "rules"
     ? platformHotelStayGroups({ itinerary: args.resolvedDays }).map(({ cityName, nights, dayNumbers }) => ({ cityName: toVbkCityName(cityName), sourceCity: cityName, nights, dayNumbers }))
     : hotelStayGroups(args.resolvedDays, args.source === "ctrip").map(group => ({ ...group, sourceCity: group.cityName, dayNumbers: undefined as number[] | undefined }));
-  // 查询落到所属县市后，按平台城市继续比对与回读。
   const adopt = (group: { cityName: string; sourceCity: string }, city: any) => {
     group.cityName = String(city.cityName);
     args.onResolvedCity?.(group.sourceCity, city);
@@ -43,8 +39,6 @@ export async function normalizeHotelResourceLayout(args: {
   if (!fullTrip) throw new Error("VBK 资源配置未返回全程行程段");
 
   let existingLodging = lodgingSegments(segments);
-  // 旧版本会把 hotel: "无" 误建成住宿段。该段没有用户酒店资源，且平台标为
-  // deleteable；不删除记录，只归零住宿与房间，避免 D2 的“不住宿”被继续配置。
   const excess = existingLodging.slice(expected.length);
   if (excess.length) {
     if (excess.some((segment: any) => segment.segmentBase?.deleteable !== true)) {
@@ -76,10 +70,10 @@ export async function normalizeHotelResourceLayout(args: {
         && (!country || destination?.countryName === country);
       const sameNights = Number(segment.segmentBase?.stayNights) === group.nights;
       if (sameNights && sameCity) continue;
-      const city = sameCity ? segment.segmentBase.destinationCity
+      const city = known ?? (sameCity ? segment.segmentBase.destinationCity
         : await resolveResourceSegmentCityApi(args.page, group.cityName, {
           province, countryName: country,
-        });
+        }));
       adopt(group, city);
       if (sameNights && Number(city.cityId) === Number(destination?.cityId)) continue;
       await saveProductSegmentApi(args.page, { ...segment, segmentBase: { ...segment.segmentBase, destinationCity: city,
@@ -98,7 +92,7 @@ export async function normalizeHotelResourceLayout(args: {
     if (!usableTerminal(segments.at(-1))) {
       segments = await ensureTerminalSegment(args.page, args.productId, segments);
     }
-    const terminal = segments.at(-1)!; // usableTerminal 已确认存在
+    const terminal = segments.at(-1)!;
     const previous = currentLodging.at(-1) ?? fullTrip;
     const departureCity = previous.segmentBase?.destinationCity;
     if (!departureCity || typeof departureCity !== "object") {
@@ -161,16 +155,11 @@ function usableTerminal(segment: any): boolean {
   return Boolean(segment) && Number(segment.segmentBase?.stayNights) === 0 && segment.segmentBase?.deleteable === true;
 }
 
-/**
- * 平台偶尔不返回 0 晚可删除的末尾段。以现有末尾段为模板补建一个空段（新增协议与
- * 住宿段相同：segmentId 0），不带资源组和房间；保存后回读，仍不可用就停止。
- */
 async function ensureTerminalSegment(page: any, productId: string, segments: any[]) {
   const template = segments.at(-1);
   if (!template) throw new Error(TERMINAL_REPAIR_FAILED);
   const segmentNumber = Math.max(...segments.map((segment: any) => Number(segment.segmentBase?.segmentNumber) || 0)) + 1;
   const draft = structuredClone(template);
-  // 模板可能是全程段：套餐与酒店日也不能被复制到新空段。
   if (Array.isArray(draft.packages)) draft.packages = [];
   if (Array.isArray(draft.hotelDays)) draft.hotelDays = [];
   await saveProductSegmentApi(page, { ...draft, segmentId: 0, segmentResourceGroups: [], hotel: { segmentRooms: [] },
@@ -203,12 +192,6 @@ export function hotelStayGroups(resolvedDays: any[], requireCtripIds = false) {
   return hotelResourceGroups(resolvedDays, requireCtripIds).map(({ cityName, nights }) => ({ cityName, nights }));
 }
 
-/**
- * A resource segment can span multiple nights only when it carries the exact
- * same ordered Ctrip alternatives for each night.  A same-city stay with a
- * different hotel set still needs independent segments: saveSegment has only
- * one segmentRooms collection and would otherwise overwrite a later night.
- */
 export function hotelResourceGroups(resolvedDays: any[], requireCtripIds = false) {
   const groups: Array<{ cityName: string; nights: number; dayNumbers: number[]; hotelIds: number[] }> = [];
   for (const day of resolvedDays) {
@@ -227,14 +210,7 @@ export function hotelResourceGroups(resolvedDays: any[], requireCtripIds = false
   return groups;
 }
 
-/**
- * Preserve legacy package-managed grouping when a day does not carry usable
- * Ctrip IDs.  Ctrip-backed candidates are split unless their ordered IDs are
- * fully identical, including candidate count.
- */
 function sameOrderedHotelIds(left: number[], right: number[], requireCtripIds: boolean): boolean {
-  // Package-managed resources do not own Ctrip hotel alternatives. Preserve
-  // their historical city-only grouping regardless of incidental candidate data.
   if (!requireCtripIds) return true;
   return left.length === right.length && left.every((id, index) => id === right[index]);
 }
@@ -258,11 +234,6 @@ function hasValidCtripIds(ids: number[]): boolean {
     && new Set(ids).size === ids.length;
 }
 
-/**
- * VBK 允许连续住宿日合并为一个资源行程段，但该段只有一个 segmentRooms
- * 集合。故只有每晚候选 ID 及顺序完全一致才可使用首晚名单；调用者若传入
- * 已合并却不同候选的晚次必须失败，不能静默丢弃后续候选。
- */
 export function ctripResourceSegments(resolvedDays: any[], lodging: any[]) {
   let offset = 0;
   const entries = lodging.map((segment: any) => {

@@ -1,11 +1,106 @@
-.formHead { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.formHead > div:first-child { min-width: 0; }
-@media (max-width: 720px) { .formHead { flex-direction: column; } }
-.ideaHeader { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-top: 16px; }
-.ideaHeader > div { min-width: 0; }
-.ideaHeader p { margin: 4px 0 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.55; }
-.ideaHeader small { color: var(--muted-foreground); font-size: 12px; font-weight: 400; }
-.ideaHeader button { flex: 0 0 auto; }
+/* 手工创建表单的分区、编辑器和 AI 结果布局。 */
+.panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+
+.formHead, .block, .formFoot { padding: 16px 20px; }
+.formHead, .block { border-bottom: 1px solid var(--border); }
+
+.formHead, .title, .ideaHeader, .formFoot, .actions { display: flex; align-items: center; }
+
+.formHead, .ideaHeader, .formFoot { justify-content: space-between; gap: 12px; }
+.formHead, .formFoot { flex-wrap: wrap; }
+
+.title { gap: 10px; }
+.title h2 { margin: 0; font-size: var(--fs-title); font-weight: 650; }
+
+.titleIcon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: var(--radius-control);
+  background: var(--muted);
+}
+
+.block h3 { margin: 0 0 10px; font-size: var(--fs-md); font-weight: 650; }
+.ideaHeader { margin-bottom: 10px; }
+.ideaHeader h3 { margin: 0; }
+.ideaHeader small { margin-left: 4px; color: var(--muted-foreground); font-size: var(--fs-xs); font-weight: 400; }
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) minmax(76px, .46fr);
+  align-items: start;
+  gap: var(--pad-sm);
+}
+
+.fields label { min-width: 0; }
+.fields label > span:first-child { color: var(--foreground); font-weight: 550; }
+.fields input[aria-invalid='true'] { border-color: var(--destructive); }
+.daysControl { display: block; position: relative; }
+.daysControl input { appearance: textfield; padding-right: 28px; }
+.daysControl input::-webkit-inner-spin-button { appearance: none; }
+.daysControl > span { position: absolute; inset: 0 10px 0 auto; display: grid; align-items: center; pointer-events: none; color: var(--muted-foreground); }
+.fieldError { display: block; margin-top: 5px; color: var(--destructive); font-size: var(--fs-xs); }
+
+.ideaHeader .optimize {
+  flex-shrink: 0;
+  color: var(--ai-teal-foreground);
+  border-color: color-mix(in srgb, var(--ai-teal) 24%, var(--border));
+  background: color-mix(in srgb, var(--ai-teal) 7%, var(--surface));
+}
+.ideaHeader .optimize:hover:not(:disabled) { background: color-mix(in srgb, var(--ai-teal) 13%, var(--surface)); }
+
+.editor { border: 1px solid var(--border); border-radius: var(--radius-control); }
+.editor:focus-within { border-color: var(--ai-teal); box-shadow: var(--focus); }
+.editor:has(textarea[aria-invalid='true']) { border-color: var(--destructive); }
+
+.editor textarea {
+  height: auto;
+  min-height: 114px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--radius-control) var(--radius-control) 0 0;
+  box-shadow: none;
+  resize: vertical;
+  line-height: 1.75;
+  font-size: var(--fs-base);
+}
+
+.count {
+  display: block;
+  padding: 5px 10px;
+  border-top: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.ideaGuide { margin: 8px 0 0; color: var(--muted-foreground); font-size: var(--fs-xs); line-height: 1.6; }
+
+.formFoot { padding-block: 10px; background: var(--bg); border-radius: 0 0 var(--radius-card) var(--radius-card); }
+.actions { margin-left: auto; gap: 6px; }
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; color: var(--muted-foreground); font-size: var(--fs-xs); }
+.flow span { white-space: nowrap; }
+.flow strong { margin-right: 2px; color: var(--foreground); font-weight: 600; }
+
+.spin { animation: spin 900ms linear infinite; }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none; } }
+
+@media (max-width: 640px) {
+  .formHead, .block, .formFoot { padding-inline: 12px; }
+  .fields { gap: var(--pad-xs); }
+}
+
+@media (max-width: 440px) {
+  .fields { grid-template-columns: minmax(0, 1fr) minmax(76px, .55fr); }
+  .fields > label:first-child { grid-column: 1 / -1; }
+}
+
 .ideaCompare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
 .columnLabel { display: flex; align-items: center; justify-content: space-between; min-height: 22px; color: var(--foreground); font-size: 12px; font-weight: 600; }
 .errorNotice, .stale { display: flex; align-items: center; gap: 8px; margin: 10px 0 0; padding: 9px 11px; border: 1px solid color-mix(in srgb, var(--destructive) 30%, var(--border)); border-radius: var(--radius-control); background: color-mix(in srgb, var(--destructive) 5%, var(--surface)); color: var(--destructive); font-size: 12px; line-height: 1.5; }
@@ -24,8 +119,6 @@
 .reviewActions { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; background: var(--muted); }
 .reviewActions > span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted-foreground); font-size: 12px; }
 @media (max-width: 720px) {
-  .ideaHeader { align-items: stretch; flex-direction: column; }
-  .ideaHeader button { align-self: flex-start; }
   .ideaCompare, .changeGrid { grid-template-columns: 1fr; }
   .changeGrid > div:nth-child(odd) { border-right: 0; }
   .reviewActions { align-items: stretch; flex-direction: column; }

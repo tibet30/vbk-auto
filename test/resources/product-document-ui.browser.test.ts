@@ -1,9 +1,61 @@
-// 验证文档导入交互、创建确认与拖放错误处理。
+// 验证手工与文档创建入口的布局、字段校验和提交交互。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
 import { chromium } from 'playwright';
+
+test('手工创建的拼小团设置横跨三项基础字段，切换模式后保留填写内容', async () => {
+  const server = await createServer({ configFile: false, root: process.cwd(), plugins: [react()], server: { host: '127.0.0.1', port: 0, watch: null }, logLevel: 'error' });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    await server.listen();
+    const page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
+    await page.goto(`${server.resolvedUrls!.local[0]}test/fixtures/document-create-ui/index.html`);
+    const city = page.getByRole('textbox', { name: '目的地' });
+    const form = page.getByRole('combobox', { name: '产品形态' });
+    const days = page.getByRole('spinbutton', { name: '天数' });
+    const group = page.getByRole('group', { name: /是否拼小团/ });
+    await city.fill('成都');
+    await form.selectOption('groupTour');
+    await days.fill('4');
+    const [cityBox, formBox, daysBox, groupBox] = await Promise.all([city.boundingBox(), form.boundingBox(), days.boundingBox(), group.boundingBox()]);
+    assert.ok(cityBox && formBox && daysBox && groupBox);
+    const inputTops = [cityBox.y, formBox.y, daysBox.y];
+    assert.ok(Math.max(...inputTops) - Math.min(...inputTops) <= 1, '三项基础字段必须在同一行对齐');
+    assert.ok(Math.abs(groupBox.x - cityBox.x) <= 1 && Math.abs(groupBox.x + groupBox.width - daysBox.x - daysBox.width) <= 1,
+      '拼小团设置必须与三项基础字段左右对齐，不能嵌套在产品形态下');
+    assert.ok(groupBox.y > Math.max(cityBox.y + cityBox.height, formBox.y + formBox.height, daysBox.y + daysBox.height));
+    const create = page.getByRole('button', { name: '创建并进入规划' });
+    const ordinaryGroup = group.getByRole('radio', { name: '不拼小团', exact: true });
+    const splitGroup = group.getByRole('radio', { name: '拼小团', exact: true });
+    assert.ok(await ordinaryGroup.isChecked(), '手工跟团游应默认选择不拼小团');
+    assert.equal(await page.getByText('参加拼单广场 · 最多 8 人').isVisible(), false);
+    await create.click();
+    assert.equal(await page.evaluate(() => Reflect.get(window, 'created')?.operatorSplitGroup), false);
+    await splitGroup.check();
+    await page.getByText('参加拼单广场 · 最多 8 人').waitFor();
+    await form.selectOption('privateTour');
+    assert.equal(await group.isVisible(), false);
+    await create.click();
+    assert.equal(await page.evaluate(() => Reflect.get(window, 'created')?.operatorSplitGroup), undefined);
+    await form.selectOption('groupTour');
+    assert.ok(await ordinaryGroup.isChecked(), '离开跟团游后不能沿用先前的拼小团选择');
+    await splitGroup.check();
+    await page.getByText('参加拼单广场 · 最多 8 人').waitFor();
+    const idea = page.getByRole('textbox', { name: '规划想法' });
+    await idea.fill('前往毕棚沟和达古冰川。');
+    await page.getByRole('button', { name: '从文档创建' }).click();
+    await page.getByRole('button', { name: '手工填写' }).click();
+    assert.ok(await splitGroup.isChecked());
+    assert.equal(await idea.inputValue(), '前往毕棚沟和达古冰川。');
+    await page.setViewportSize({ width: 390, height: 900 });
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await create.click();
+    assert.deepEqual(await page.evaluate(() => Reflect.get(window, 'created')),
+      { destination: '成都', productForm: 'groupTour', days: 4, userIdea: '前往毕棚沟和达古冰川。', operatorSplitGroup: true, ideaOptimization: undefined });
+  } finally { await browser.close(); await server.close(); }
+});
 
 test('上传文档后多轮讨论，修改并确认信息后才创建产品', async () => {
   const server = await createServer({ configFile: false, root: process.cwd(), plugins: [react()], server: { host: '127.0.0.1', port: 0, watch: null }, logLevel: 'error' });

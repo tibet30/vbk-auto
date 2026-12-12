@@ -1,0 +1,191 @@
+/* 产品列表的行内操作、确认和窄屏布局。 */
+.productRowActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px 0 0;
+  flex-shrink: 0;
+}
+
+.productRetryGroup {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid color-mix(in srgb, var(--ai-teal) 30%, var(--border));
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.productRetryLabel {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  background: color-mix(in srgb, var(--ai-teal) 7%, var(--surface));
+  color: var(--ai-teal-foreground);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+
+.productViewTrigger,
+.productDeleteTrigger,
+.productResumeTrigger,
+.productRestartTrigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--muted-foreground);
+  font: inherit;
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  transition: color 160ms ease, background 160ms ease, border-color 160ms ease;
+}
+
+.productViewTrigger:hover:not(:disabled),
+.productViewTrigger:focus-visible {
+  color: var(--foreground);
+  background: var(--muted);
+  border-color: var(--border-strong);
+}
+
+.productViewTrigger:focus-visible,
+.productDeleteTrigger:focus-visible,
+.productResumeTrigger:focus-visible {
+  outline: none;
+  box-shadow: var(--focus);
+}
+
+.productEnter {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--radius-control);
+  color: var(--muted-foreground);
+  background: transparent;
+  transition: background 160ms ease, color 160ms ease;
+  flex-shrink: 0;
+}
+
+.productRow:hover .productEnter,
+.productRowOpen:focus-visible .productEnter {
+  background: var(--muted);
+  color: var(--foreground);
+}
+
+.productDeleteTrigger {
+  color: var(--destructive);
+}
+
+.productResumeTrigger {
+  color: var(--ai-teal-foreground);
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  border-color: color-mix(in srgb, var(--ai-teal) 24%, var(--border));
+  background: var(--surface);
+}
+
+.productResumeTrigger:hover:not(:disabled),
+.productResumeTrigger:focus-visible {
+  color: var(--ai-teal-foreground);
+  border-color: color-mix(in srgb, var(--ai-teal) 50%, var(--border));
+  background: color-mix(in srgb, var(--ai-teal) 13%, var(--surface));
+}
+
+.productRestartTrigger {
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  border-color: color-mix(in srgb, var(--warning) 24%, var(--border));
+  color: var(--warning-foreground);
+}
+
+.productRestartTrigger:hover:not(:disabled),
+.productRestartTrigger:focus-visible {
+  color: var(--warning-foreground);
+  background: color-mix(in srgb, var(--warning) 10%, var(--surface));
+}
+
+.productDeleteTrigger:hover:not(:disabled),
+.productDeleteTrigger:focus-visible {
+  color: var(--destructive);
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.productDeleteTrigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.35;
+}
+
+.productResumeTrigger:disabled,
+.productRestartTrigger:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.productDeleteConfirm {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--pad);
+  padding: 12px var(--pad);
+  border-top: 1px solid #fecaca;
+  background: #fff7f7;
+}
+
+.productDeleteConfirm > div:first-child { min-width: 0; }
+
+.productDeleteConfirm strong,
+.productDeleteConfirm small { display: block; }
+
+.productDeleteConfirm strong {
+  color: #991b1b;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.productDeleteConfirm small {
+  margin-top: 3px;
+  color: #7f1d1d;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.productDeleteActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .productDeleteConfirm { align-items: stretch; flex-direction: column; }
+  .productDeleteActions { justify-content: flex-end; }
+  .productRowOpen { grid-template-columns: 36px minmax(0, 1fr) 24px; gap: 10px; padding: 12px; }
+  .productRowIcon { width: 36px; height: 36px; }
+  .productRowActions { padding-right: 8px; }
+  .productViewTrigger span,
+  .productDeleteTrigger span,
+  .productResumeTrigger span,
+  .productRestartTrigger span,
+  .productRetryLabel { display: none; }
+  .productViewTrigger,
+  .productDeleteTrigger,
+  .productResumeTrigger,
+  .productRestartTrigger { width: 30px; padding: 0; }
+  .productTaskLine { grid-template-columns: 90px minmax(0, 1fr); }
+  .productTaskMessage {
+    grid-column: 1 / -1;
+    display: -webkit-box;
+    overflow: hidden;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+}

@@ -10,3 +10,59 @@
 .field p { margin: 4px 0 0; font-size: 12px; }
 .warning { color: var(--warning, #a16207); }
 .error { color: var(--destructive, #dc2626); }
+
+.field[data-variant='panel'] {
+  margin-top: var(--pad-sm);
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--muted) 65%, var(--surface));
+}
+
+.field[data-variant='panel'] legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.field[data-variant='panel'] .line { display: flex; flex-wrap: wrap; align-items: center; gap: 7px 10px; }
+.lineLabel { color: var(--foreground); font-size: var(--fs-sm); font-weight: 650; }
+.lineLabel small { margin-left: 3px; color: var(--muted-foreground); font-size: var(--fs-xs); font-weight: 400; }
+.field[data-variant='panel'] .options { gap: 5px; }
+.field[data-variant='panel'] .options label {
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.field[data-variant='panel'] .options input { margin: 0; width: 12px; height: 12px; accent-color: var(--primary); }
+.field[data-variant='panel'] .options label:has(input:checked) { border-color: var(--muted-foreground); font-weight: 600; }
+.field[data-variant='panel'] .options label:has(input:focus-visible) { box-shadow: var(--focus); }
+.field[data-variant='panel']:disabled .options label { opacity: .6; cursor: not-allowed; }
+.field[data-variant='panel'] .summary { margin: 0 0 0 auto; color: var(--muted-foreground); font-size: var(--fs-sm); }
+
+.field[data-variant='panel'] .warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+  color: var(--warning-foreground);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+
+.field[data-variant='panel'] .warning svg { flex-shrink: 0; }
+.field[data-variant='panel'] .error { margin-top: 8px; }
+
+@media (max-width: 570px) {
+  .field[data-variant='panel'] .summary { flex-basis: 100%; margin-left: 0; }
+}

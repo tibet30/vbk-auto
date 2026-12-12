@@ -1,6 +1,13 @@
+// 验证 Electron 主窗口的配置与服务初始化顺序。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+
+test("桌面主窗口允许缩到 768 像素", () => {
+  const source = readFileSync(new URL("../../src/main/create-window.ts", import.meta.url), "utf8");
+  const minimumWidth = source.match(/new BrowserWindow\(\{[^}]*\bminWidth:\s*(\d+),/)?.[1];
+  assert.equal(minimumWidth, "768", "主窗口的最小宽度必须设为 768");
+});
 
 test("主窗口在加载 renderer 前发布 browser / automation 服务", () => {
   const source = readFileSync(new URL("../../src/main/create-window.ts", import.meta.url), "utf8");

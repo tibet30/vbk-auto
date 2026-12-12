@@ -1,3 +1,4 @@
+// 创建桌面主窗口，并初始化渲染进程和窗口依赖的服务。
 import path from "node:path";
 import { BrowserWindow, shell } from "electron";
 import { isModelInputModerationMessage } from "../shared/ai-input-moderation.js";
@@ -19,7 +20,6 @@ interface CreateMainWindowArgs {
   cookieStore: LocalVbkCookieStore;
   root: string;
   isDev: boolean;
-  /** Explicit dev-only safe startup defers all provider page traffic. */
   initialiseVbkBrowser?: boolean;
   debuggingPort: string;
   getSettings: () => Settings;
@@ -31,12 +31,6 @@ interface CreateMainWindowArgs {
 
 const devRendererUrl = process.env.VBK_RENDERER_URL?.trim() || "http://127.0.0.1:5173";
 
-/**
- * 模型侧输入审核拒绝时给出可执行文案；其它失败原样透传。
- *
- * 这类 422 与网络/鉴权无关，原样重试同一份 prompt 必然再次失败，
- * 所以必须在暂停原因里说明「改文案」而不是「检查连接」。
- */
 function actionableAiFailure(error: unknown): unknown {
   if (!isModelInputModerationMessage(error)) return error;
   return new Error("AI 内容审核拒绝了本次请求的输入文本（含平台敏感词清单），已自动尝试规避措辞仍未通过；请更改文案、去掉敏感表述后再继续。");
@@ -84,10 +78,6 @@ function installRendererStartupDiagnostics(window: BrowserWindow): void {
   });
 }
 
-/**
- * 应用窗口只承载本地工作台：Markdown 外链交给系统浏览器，绝不让窗口被导航走。
- * 链接来自模型输出，属不可信输入，因此统一按「新窗口请求 + 导航请求」两条路径拦截。
- */
 function installExternalLinkGuard(window: BrowserWindow): void {
   const openExternally = (url: string) => {
     void openExternalUrl(url, (value) => shell.openExternal(value)).catch((error: unknown) => {
@@ -110,12 +100,11 @@ export interface MainWindowServices {
   automation: DraftAutomation;
 }
 
-/** Create the renderer window and the services whose lifecycle belongs to it. */
 export async function createMainWindow(args: CreateMainWindowArgs): Promise<MainWindowServices> {
   const window = new BrowserWindow({
     width: 1512,
     height: 982,
-    minWidth: 1180,
+    minWidth: 768,
     minHeight: 760,
     title: APP_NAME,
     backgroundColor: "#fafafa",
@@ -189,12 +178,8 @@ export async function createMainWindow(args: CreateMainWindowArgs): Promise<Main
     },
   );
   const services = { window, browser, automation };
-  // IPC handlers are registered before createMainWindow. Publish all service
-  // references before loading the renderer, because its first React effect
-  // immediately invokes browser:status / browser:setVisible.
   args.onServicesCreated?.(services);
 
-  // 本地工作台优先首屏：远端 VBK 页面慢或离线时也不能阻塞 renderer。
   const rendererReady = args.isDev
     ? window.loadURL(devRendererUrl)
     : window.loadFile(path.join(args.root, "dist", "index.html"));

@@ -5,7 +5,7 @@ import { productNotFound } from "../../infrastructure/db-errors.js";
 import { getVbkRequestPage } from "../../infrastructure/vbk-request-page.js";
 import { probeProductInputs } from "../../planning/input-probe/probe.js";
 import { vbkInputProbeRemote } from "./input-probe-remote.js";
-import { findInputProbeSuggestion, readInputProbeReport } from "../../planning/input-probe/gaps.js";
+import { inputProbeState, findInputProbeSuggestion, readInputProbeReport } from "../../planning/input-probe/gaps.js";
 import { applyInputProbePatch, autoFixNotice } from "../../planning/input-probe/patch.js";
 import type { InputProbeAssist } from "../../planning/input-probe/types.js";
 import { splitCountryFromPlace } from "../../minimax/place-split.js";
@@ -56,9 +56,10 @@ export async function probeInputsForProduct(context: MainIpcContext, localProduc
 export function applyInputProbeAnswers(context: MainIpcContext, localProductId: string, selection: Selection): boolean {
   let current = context.db.getProduct(localProductId);
   if (!current) throw productNotFound(localProductId);
+  if (inputProbeState(current.product) !== "blocked") return false;
+  const report = readInputProbeReport(current.product);
   let changed = false;
   for (const question of selection?.selectedQuestions ?? []) {
-    const report = readInputProbeReport(current.product);
     const suggestion = report && findInputProbeSuggestion(report, question.id, question.selectedLabel);
     if (!suggestion) continue;
     current = context.productMutations.commands.mergeChanges(localProductId, current, applyInputProbePatch(current.product, suggestion.patch), "user", {

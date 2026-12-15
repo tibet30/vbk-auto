@@ -1,3 +1,5 @@
+// 查询并应用已核验景点绑定和营业状态，补齐路线坐标。
+import { lakeViewpointName, viewpointNote } from "../../../shared/lake-viewpoint.js";
 import type { OrchestratorRuntime } from "../types.js";
 import { logInfo, logWarn } from "../../../shared/log-timestamp.js";
 import { hasCompletePoi, requiresItineraryPoi } from "../../../shared/itinerary-activity-kind.js";
@@ -78,6 +80,11 @@ function isFiniteNumber(value: unknown): value is number {
 }
 
 export function applyPoiMatch(spot: Record<string, unknown>, match: PoiMatch): void {
+  if (lakeViewpointName(String(spot.name ?? ""), match.poiName)) {
+    const note = viewpointNote(match.poiName);
+    const original = String(spot.description ?? "");
+    if (!original.includes(note)) spot.description = original + note;
+  }
   spot.poiName = match.poiName;
   spot.poiId = match.poiId;
   if (match.province) spot.province = match.province;
@@ -134,10 +141,6 @@ export async function queryItineraryPoiAvailabilities(
   }
 }
 
-/**
- * 历史绑定没有坐标，路线走廊证据无从计算。复核前按官方名只读回查同一 poiId 的
- * 平台坐标；查询失败或回查不到同一 ID 时保持原样，由地域门禁按缺证据处理。
- */
 export async function backfillItineraryPoiCoordinates(runtime: OrchestratorRuntime, localProductId: string,
   itinerary: any[], timeoutMs = DEFAULT_AVAILABILITY_TIMEOUT_MS): Promise<boolean> {
   if (!runtime.getPoiCoordinates) return false;
@@ -145,16 +148,13 @@ export async function backfillItineraryPoiCoordinates(runtime: OrchestratorRunti
   const cache = new Map<number, { latitude: number; longitude: number; country?: string } | undefined>();
   for (const spot of itinerary.flatMap((day) => Array.isArray(day?.spots) ? day.spots : [])) {
     if (!spot || typeof spot !== "object" || !hasCompletePoi(spot) || !requiresItineraryPoi(spot)) continue;
-    // 旧绑定只缺国家时同样回查：境外景点没有省级节点，复核要靠国家判断地域。
     const hasPoint = isFiniteNumber(spot.latitude) && isFiniteNumber(spot.longitude);
     const needsCountry = !hasText(spot.country) && !hasText(spot.province);
     if (hasPoint && !needsCountry) continue;
-    // 身份已不符的旧绑定会在复核中清除，不必为它取坐标。
     if (!isCompatiblePoiIdentity(String(spot.name ?? ""), String(spot.poiName))) continue;
     const poiId = Number(spot.poiId);
     if (!cache.has(poiId)) {
       try {
-        // 用原景点名查询：与复核本身发出的查询一致，不额外产生新的平台请求形态。
         const name = String(spot.name ?? "").trim() || String(spot.poiName).trim();
         cache.set(poiId, await rejectPoiQueryAfter(runtime.getPoiCoordinates(name, poiId), timeoutMs));
       } catch (error) {
@@ -166,7 +166,6 @@ export async function backfillItineraryPoiCoordinates(runtime: OrchestratorRunti
     const point = cache.get(poiId);
     if (!point) continue;
     if (!hasPoint) { spot.latitude = point.latitude; spot.longitude = point.longitude; changed = true; }
-    // 平台父链里的中国节点不写入：国内景点靠省市判定，写了反而让国内与境外分支混淆。
     if (needsCountry && point.country && !isChinaCountryName(point.country)) { spot.country = point.country; changed = true; }
   }
   return changed;

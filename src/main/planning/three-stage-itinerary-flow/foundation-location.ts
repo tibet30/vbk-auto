@@ -1,15 +1,5 @@
-/**
- * 第一阶段：补齐产品所在省份（同时锁定城市锚点）。
- *
- * 关键约束：
- *   - 城市由 UI 在创建产品时锁定；AI 不得覆盖 meetingCity / destinationCity；
- *   - 省级输入在查 POI 前自动提升为「已定义的主城市」，避免 province 临时
- *     写进城市锚点；真实城市输入仍保持用户锁定值；
- *   - 任何 attempt 失败都写入 patchNode，让 UI 能看见 attempted 次数与最近错误；
- *   - 累计尝试到 PLANNING_STAGE_RETRY_LIMIT 仍未通过 → fail() 退出并把
- *     plan.status 标记为 needs_user。
- */
-
+// 在行程生成前确定地域，保持已核验的国家集合和接团城市。
+import { provinceIsCountryNames } from "../../../shared/destination-region.js";
 import { PLANNING_STAGE_RETRY_LIMIT } from "../../../shared/contracts-planning.js";
 import { toPlatformShortLocationName } from "../../../shared/location-short-name.js";
 import { AI_WRITABLE_PATHS } from "../schemas.js";
@@ -18,7 +8,6 @@ import type { PatchNode, ThreeStageItineraryDependencies } from "./types.js";
 import { asRecord, errorMessage, fail, text } from "./types.js";
 import type { PlanningPlanV2 } from "../../../shared/contracts-planning.js";
 
-/** 第一阶段只补齐省份；城市在创建时锁定，AI 不得覆盖。 */
 export async function runFoundationLocation(
   deps: ThreeStageItineraryDependencies,
   initial: PlanningPlanV2,
@@ -35,8 +24,8 @@ export async function runFoundationLocation(
       const currentBasic = asRecord(currentProduct.basicInfo) ?? {};
       const storedCity = text(currentBasic.meetingCity) || text(currentBasic.destinationCity) || deps.skeleton.city;
       const travelScope = resolveTravelScope(text(currentBasic.destination) || deps.skeleton.destination);
-      // 新建旧版本曾把省名临时写进城市锚点。省级输入在开始查 POI 前统一提升到
-      // 已定义的主城市；真实城市输入仍保持用户锁定值，AI 无权改写。
+
+
       const shouldPromoteProvinceAnchor = travelScope.isProvinceLevel
         && normaliseProvinceName(storedCity) === normaliseProvinceName(travelScope.input);
       const currentCity = toPlatformShortLocationName(
@@ -48,7 +37,8 @@ export async function runFoundationLocation(
         currentDestinationCity: currentCity,
         previousError: previousError?.message,
       });
-      const province = normaliseProvinceName(text(location.province));
+      const province = provinceIsCountryNames(currentBasic.province)
+        ? text(currentBasic.province) : normaliseProvinceName(text(location.province));
       const errors: string[] = [];
       if (!province) errors.push("province 为空");
       else if (!isAcceptablePlanningRegionName(province, currentCity)) {

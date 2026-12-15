@@ -33,7 +33,7 @@ export interface InputProbeAutoFix {
   from: string;
   to: string;
   cityId?: number;
-  via: "suffix" | "ai" | "crossCountry";
+  via: "suffix" | "ai" | "crossCountry" | "route";
   patch: InputProbePatch;
 }
 

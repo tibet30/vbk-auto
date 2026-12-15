@@ -1,17 +1,5 @@
-/**
- * OrchestratorRuntime 写入前的对象级 merge helpers：
- *   - readValidProductButler：从 product.operations.bookingControls.butler 读
- *     有效的管家联系方式；要求 contactCardId / providerId 都是正整数，displayName 非空；
- *   - mergeBasicInfo：basicInfo 是 shared object，写入时合并现有字段（避免覆盖
- *     days / cities / 但ler 等关键字段）；privateTour 自动追加副标题；
- *   - mergePresentation：presentation.features 必须是非空 HTML；
- *   - mergeSkeletonOperations：skeleton（operations）走 mergeSkeletonOperations；
- *   - alignProvinceLevelBasicCities：skeleton 写入后，把省级 destinationCity
- *     同步到 pickupCity（避免省份被当成 destination）。
- *
- * 这些都被 DbOrchestratorRuntime.writeModule 在写入产品前调用。
- */
-
+// 合并规划模块写入，保留已确认的国家、管家与城市信息。
+import { provinceIsCountryNames } from "../../../shared/destination-region.js";
 import type { ContactCardSelection, ProductDetail } from "../../../shared/contracts.js";
 import type { PlanningModule } from "../../../shared/contracts-planning.js";
 import { coerceProductFeaturesHtml } from "../../domain/product/features-rich-text.js";
@@ -45,7 +33,8 @@ export function mergeBasicInfo(product: ProductDetail, value: unknown): { merged
   if ((product.product.sales as { productForm?: unknown } | undefined)?.productForm === "privateTour" && typeof incoming.subtitle === "string") {
     incoming.subtitle = privateTourSubtitle(incoming.subtitle);
   }
-  if (typeof incoming.province === "string") incoming.province = normaliseProvinceNameLocal(incoming.province);
+  if (provinceIsCountryNames(existing.province)) delete incoming.province;
+  else if (typeof incoming.province === "string") incoming.province = normaliseProvinceNameLocal(incoming.province);
   return { mergedValue: { ...existing, ...incoming } };
 }
 

@@ -1,4 +1,17 @@
-/** Explicit common names that the VBK catalog resolves to the same named POI. */
+// 判断目录景点的完整名称及同一地点的常用译名。
+const names = [
+  ["威尼斯主岛", "威尼斯历史中心区"],
+  ["伯尔尼钟楼", "伯尔尼钟塔", "伯尔尼时钟塔", "Zytglogge", "Zytglogge (Zeitglockenturm)"],
+  ["戈尔内格拉特铁路", "戈尔内格拉特登山铁路", "戈尔内格拉特登山火车", "Gornergrat Bahn", "Gornergrat Railway"],
+  ["龙疆湖", "伦格恩湖", "隆格恩湖", "龙根湖", "Lungerersee", "Lungernsee", "Lake Lungern"],
+];
+
+export function poiSearchAliases(value: string): string[] {
+  const key = compact(value).toLowerCase();
+  const group = names.find(row => row.some(item => compact(item).toLowerCase() === key));
+  return group?.filter(item => compact(item).toLowerCase() !== key) ?? [];
+}
+
 export function isKnownPoiNameAlias(left: string, right: string): boolean {
   const groups = [
     /^(?:羊卓雍湖|羊卓雍措|羊卓雍错)$/u,
@@ -10,10 +23,10 @@ export function isKnownPoiNameAlias(left: string, right: string): boolean {
   ];
   const a = compact(left);
   const b = compact(right);
-  return groups.some((group) => group.test(a) && group.test(b))
+  return poiSearchAliases(a).some(item => compact(item).toLowerCase() === b.toLowerCase())
+    || groups.some((group) => group.test(a) && group.test(b))
     || (a.length >= 3 && b.length >= 3 && /[措错]$/u.test(a) && /[措错]$/u.test(b)
       && a.replace(/措$/u, '错') === b.replace(/措$/u, '错'))
-    // 「雾淞」是「雾凇」的高频手写变体；只在整名等价时生效，不做子串猜测。
     || (a.length >= 3 && b.length >= 3 && a.replace(/淞/gu, '凇') === b.replace(/淞/gu, '凇'));
 }
 

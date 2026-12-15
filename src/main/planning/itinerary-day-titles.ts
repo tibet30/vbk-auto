@@ -1,3 +1,5 @@
+// 根据逐日原文、已核验路线和字数预算生成并校验天标题。
+import { originalOvernightRoute } from "../../shared/original-itinerary-route.js";
 import type { ProductDetail } from "../../shared/contracts.js";
 import { isReplayDataMissing } from "../infrastructure/replay-data-error.js";
 import { isPersistedRouteTravelNode } from "../../shared/itinerary-route-travel-node.js";
@@ -68,7 +70,6 @@ export function fallbackDayTitle(args: {
   const { day, title, names, budget, routeNodes = [], startName = "", stayName = "", includes = "" } = args;
   const facts: DayTitleFacts = args.facts ?? { allowedNames: [...names, ...routeNodes], stayAllowed: Boolean(stayName) };
   const existing = fitDayTitle(title, budget, routeNodes, facts);
-  // 原标题放得下但不含任何当天事实时信息量为零，仍按事实重组。
   const coversFact = !names.length || names.some((name) => existing.includes(name));
   if (coversFact && !dayTitleGrammarProblem(existing, budget, facts)) return existing;
   const nodes = [...new Set([...names, ...routeNodes])];
@@ -91,6 +92,34 @@ export function ensureDayTitleFits(product: JsonObject, day: JsonObject): JsonOb
   const budget = Math.min(ITINERARY_DAY_TITLE_MAX_LENGTH, itineraryDayTitleBudget(product, dayNumber));
   const facts = dayTitleFacts(product, day);
   const raw = text(day.title);
+  const city = text((product.basicInfo as JsonObject)?.meetingCity);
+  const source = (originalOvernightRoute(product, day) || raw).replace(/^[:：]\s*/u, "");
+  const path = source.match(/^(?:【出发地-[^】]+】)?【([^】-]+)-\1】\s*[^/／]+[/／](?:[^/／]+[/／])?\1\s*[-—]住\1$/u);
+  if (dayNumber === 1 && path && path[1] === city && day.hotelCity === city && !spotNames(day).length) {
+    return { ...day, title: city + "-住" + city };
+  }
+  const header = source.match(/^【([^】—–-]+)[—–-]([^】—–-]+)】\s*(.+)$/u);
+  if (header && !/二选一|任选|或者/u.test(source)) {
+    const previous = originalOvernightRoute(product, { day: dayNumber - 1 }) ?? "";
+    const start = dayNumber === 1 ? city : stayLocality(previous) || header[1]!;
+    const stay = hasHotelFact(day) ? stayLocality(source) || text(day.hotelCity) : "";
+    const body = header[3]!.replace(/[（(]含早餐[）)]$/u, "").split(/[;；]/u)[0]!.trim();
+    const segments = body.split(/\s*→\s*/u);
+    const names = spotNames(day);
+    if (segments.length && segments.every(segment => /^[\p{Script=Han}]{2,20}$/u.test(segment))
+      && (segments.length > 1 || (body === header[2] && body === stay))
+      && names.every(name => body.includes(name))) {
+      const route = [...new Set(segments.flatMap(segment => {
+        const parts = segment.split(/[和与]/u);
+        return parts.every(part => names.includes(part)) ? parts : [segment];
+      }))].filter(name => name !== start);
+      const title = renderDayTitle({ start, arrival: "", nodes: route.map(name => ({ name, detail: "" })), stay,
+        includes: includeNoteCandidates(source)[0] ?? "" });
+      const keep = requiredNodeNames(product, day);
+      const fitted = fitDayTitle(title, budget, keep, facts);
+      if (keep.every(name => sequenceNames(fitted).includes(name)) && !dayTitleGrammarProblem(fitted, budget, facts)) return { ...day, title: fitted };
+    }
+  }
   const title = normaliseDayTitle(routeLine(raw));
   if (!dayTitleGrammarProblem(title, budget, facts)) return title === raw ? day : { ...day, title };
   const required = requiredNodeNames(product, day);
@@ -191,9 +220,8 @@ function titleProblem(product: JsonObject, itinerary: JsonObject[], request: Iti
     .filter((name) => compactTitle.includes(compact(name)) && !compact(request.sourceText).includes(compact(name)));
   if (foreign.length) return `出现其他天的景点：${[...new Set(foreign)].join("、")}`;
   const parsed = parseDayTitle(title);
-  if (parsed.includes && request.includeNotes.length
-    && !request.includeNotes.some((note) => compact(note).includes(compact(parsed.includes))
-      || compact(parsed.includes).includes(compact(note)))) {
+  if (parsed.includes
+    && !request.includeNotes.some((note) => compact(note).includes(compact(parsed.includes)))) {
     return `含项说明须取自当天原文：${parsed.includes}`;
   }
   return undefined;
@@ -230,7 +258,7 @@ function hasHotelFact(day: JsonObject): boolean {
 }
 
 function stayLocality(sourceText: string): string {
-  const match = sourceText.match(/(?:入住|住)(?:宿)?([^-－—–【，。；、\s]{2,12})/u);
+  const match = sourceText.match(/(?:入住|住)(?:宿)?([^-－—–【（(，。；、\s]{2,12})/u);
   if (!match) return "";
   const value = match[1]!.trim();
   return /酒店|宾馆|民宿|客栈|安排|条件/u.test(value) ? "" : value;
@@ -249,8 +277,7 @@ function isFreeOnlyDay(day: JsonObject): boolean {
 }
 
 function includeNoteCandidates(sourceText: string): string[] {
-  // 只认「含/包含」明确的当天含项；景点后的【配讲解】属于景点属性，不能当含项尾缀。
-  const stated = [...sourceText.matchAll(/(?:包含|含)[^，。；：、\n【】]{2,24}/gu)].map((match) => match[0].trim());
+  const stated = [...sourceText.matchAll(/(?<![不未包])(?:包含|含)[^，。；：、\n【】（）()]{2,24}/gu)].map((match) => match[0].trim());
   return [...new Set(stated.filter(Boolean))];
 }
 

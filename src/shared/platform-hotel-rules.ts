@@ -1,3 +1,4 @@
+// 保存平台自动匹配规则、逐晚住宿城市及原文明确包含的酒店早餐。
 import { normalisePlatformHotelCopy, cleanPlatformHotelCopy } from "./platform-hotel-copy.js";
 import { hasItineraryHotelStay, needsItineraryHotelCandidates, normaliseReturnDayLodging, NO_ITINERARY_HOTEL } from "./itinerary-hotel.js";
 import { hotelStayRequirement } from "./hotel-stay-requirement.js";
@@ -29,15 +30,11 @@ export function platformHotelRulesRequired(product: Json): boolean {
   return !days.length ? nights > 0 : days.some((day: Json, index: number) => needsItineraryHotelCandidates(day, index, nights));
 }
 
-/** 统一写入口的住宿迁移：把产品转换为平台自动匹配规则，并清理旧指定酒店/候选字段。 */
 export function normalisePlatformHotelProduct(product: Json): Json {
   const next = structuredClone(product);
   const ops = { ...(next.operations ?? {}) };
   if (ops.hotelMatchingMode !== "rules") ops.hotelRules = defaultPlatformHotelRules();
   ops.hotelMatchingMode = "rules";
-  // Rules mode is mutually exclusive with the legacy named-hotel contract.
-  // Leaving either field behind can make a later writer reinterpret this
-  // product as a specified-hotel draft.
   delete ops.hotelSource;
   delete ops.hotelTier;
   delete ops.hotelResource;
@@ -46,17 +43,13 @@ export function normalisePlatformHotelProduct(product: Json): Json {
   const basic = next.basicInfo ?? {};
   const nights = Number(basic.nights);
   const namedHotels = [...[basic.userIdea ?? "", ...(next.itinerary ?? []).map((day: Json) => day.title ?? "")].join("\n").matchAll(/[^，。；、\s→—-]{1,25}(?:酒店|宾馆|客栈|民宿)(?:[（(][^）)]*[）)])?/gu)].map(match => match[0].replace(/^.*(?:入住|住宿于|住宿在|前往|送至|从)/u, ""));
+  const breakfasts = new Set<number>();
   next.itinerary = (next.itinerary ?? []).map((raw: Json, index: number) => {
     const day = normaliseReturnDayLodging(raw, basic) as Json;
-    // 住宿夜只能落在前 N 晚：历史文本（如「本日不含返程后住宿」）没被识别成
-    // 不住宿时，第 N+1 天会被误升级成住宿夜，导致 stay groups 晚数多于 basicInfo。
-    // nights 缺失/为 0 时不做上限判断（历史草稿可能尚未填晚数），避免误清住宿；
-    // 有晚数时住宿夜只落在前 N 晚。
     const withinNights = !(Number.isInteger(nights) && nights > 0)
       || !Number.isInteger(Number(day.day)) || Number(day.day) <= nights;
     const stay = withinNights && needsItineraryHotelCandidates(day, index, Number(basic.nights));
     const requirement = stay ? hotelStayRequirement(next, day) : undefined;
-    // 旅游区别名（潮汕等）先改写为平台可写行政城市，再取短名比对。
     const writable = (value: unknown) => toPlatformShortLocationName(toWritableAdministrativeCityName(value));
     const savedCity = writable(day.hotelCity);
     const arrivalCity = toPlatformShortLocationName(basic.meetingCity || basic.destinationCity);
@@ -66,11 +59,7 @@ export function normalisePlatformHotelProduct(product: Json): Json {
     const inferredCity = requestedCity || verifiedCity;
     const inheritedArrival = savedCity && requestedCity && savedCity === arrivalCity && requestedCity !== arrivalCity;
     const fallbackCity = originalOvernightRoute(next, day) && !originalRouteEndsAtArrival(next, day) ? '' : arrivalCity;
-    // 已保存的住宿城市只有在当天原文「明确写出住宿地」（宿X/住X）或与已核验路线
-    // 落点一致时才算有据；只是作为途经点出现在路线里的城市不能自证。
     const explicitStay = explicitOvernightName(originalOvernightRoute(next, day));
-    // 「住珠峰」这类原文写出的是景点名：保存值不是行政城市，不能算运营已指定城市，
-    // 改用该景点当天已核验的所属县市（珠峰 → 定日）；没有证据时不改写。
     const spotCity = stay ? spotNamedHotelCity(next, day, [explicitStay, requirement?.anchorName, day.hotelCity]) : undefined;
     const savedIsSpotName = Boolean(savedCity && spotCity && spotCity.city !== savedCity);
     const savedSupported = Boolean(savedCity) && !savedIsSpotName && ((explicitStay && writable(explicitStay) === savedCity)
@@ -82,6 +71,12 @@ export function normalisePlatformHotelProduct(product: Json): Json {
     const city = writable(chosen);
     const result: Json = { ...day, hotel: stay ? PLATFORM_HOTEL_DESCRIPTION : NO_ITINERARY_HOTEL,
       hotelDescription: stay ? PLATFORM_HOTEL_DESCRIPTION : NO_ITINERARY_HOTEL };
+    const source = originalOvernightRoute(next, day) ?? "";
+    if (day.day > 1 && /(?:^|[（(【，,；;\s])(?:含|包含)早餐(?=$|[）)】、，,；;。\s])/u.test(source)
+      && !/(?:不含早餐|早餐自理)/u.test(source)) {
+      breakfasts.add(Number(day.day));
+      if (!result.meals || result.meals === "自理") result.meals = "早餐含；午餐自理；晚餐自理";
+    }
     delete result.hotelRequirement; delete result.hotelCandidates;
     if (stay && city) result.hotelCity = city; else delete result.hotelCity;
     const hotelNames = [raw.hotel, ...namedHotels, ...(raw.hotelCandidates ?? []).map((candidate: Json) => candidate.hotelName)];
@@ -92,8 +87,6 @@ export function normalisePlatformHotelProduct(product: Json): Json {
       if (typeof cleaned !== 'string') return cleaned;
       const copy = cleaned.split(PLATFORM_HOTEL_DESCRIPTION).join("平台酒店");
       if (!stay || !city) return copy;
-      // 投影阶段写的是原文住宿地（住珠峰）；收敛到行政城市后，文案同步改成
-      // 行政城市口径，避免产品图文继续对客人说「住珠峰」而住宿段写定日。
       const named = String(explicitStay ?? '').trim();
       const settled = named && named !== city ? copy.split(`当晚按原路线住${named}`).join(`当晚住宿行政城市为${city}`) : copy;
       return settled.replace('当晚沿原路线安排平台酒店，住宿行政城市待资源核验。',
@@ -105,6 +98,9 @@ export function normalisePlatformHotelProduct(product: Json): Json {
         : { ...activity, title: routeCopy(activity.title), detail: routeCopy(activity.detail) });
     return result;
   });
+  if (breakfasts.size && next.itinerary.length === Number(basic.days) && breakfasts.size === next.itinerary.length - 1) {
+    ops.mealsIncluded = true;
+  }
   return normalisePlatformHotelCopy(next, (product.itinerary ?? []).flatMap((day: Json) => [day.hotel, ...(day.hotelCandidates ?? []).map((candidate: Json) => candidate.hotelName)]));
 }
 const MANUAL_CITY_HINT = "；请在行程规划中人工指定当晚住宿城市";

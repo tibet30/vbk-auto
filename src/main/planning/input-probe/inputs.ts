@@ -5,11 +5,12 @@ import { explicitOvernightName } from "../../../shared/explicit-overnight-name.j
 import { needsItineraryHotelCandidates } from "../../../shared/itinerary-hotel.js";
 import { toPlatformShortLocationName } from "../../../shared/location-short-name.js";
 import { originalOvernightRoute } from "../../../shared/original-itinerary-route.js";
+import { anchorRouteEvidence } from "./anchor-region.js";
 import type { InputProbeSubject } from "./types.js";
 
 type Json = Record<string, unknown>;
 
-const PROBE_RULES_VERSION = 6;
+const PROBE_RULES_VERSION = 8;
 
 const record = (value: unknown): Json => (value && typeof value === "object" && !Array.isArray(value) ? value as Json : {});
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -36,7 +37,7 @@ export function probeFingerprint(product: Json): string {
   const canAddCountry = provinceIsCountryNames(province);
   const subjects = probeSubjects(product).map((subject) =>
     [subject.id, toPlatformShortLocationName(subject.value), canAddCountry ? crossCountryCityEvidence(product, subject) : ""]);
-  const payload = JSON.stringify([PROBE_RULES_VERSION, province, text(record(product.operations).pickupCity), subjects]);
+  const payload = JSON.stringify([PROBE_RULES_VERSION, province, province ? null : anchorRouteEvidence(product), text(record(product.operations).pickupCity), subjects]);
   return createHash("sha256").update(payload).digest("hex");
 }
 

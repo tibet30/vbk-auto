@@ -1,3 +1,4 @@
+// 校验逐日标题的路线、住宿、含项来源及格式约束。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ReplayDataMissingError } from "../../src/main/infrastructure/replay-data-error.js";
@@ -137,7 +138,7 @@ test("私家团与跟团游共用同一 70 字预算，不再有单独的 24 字
 test("私家团标题直接采用新骨架，不再补专车服务前缀", async () => {
   const stayDay = { ...privateItinerary[1]!, hotel: "平台自动匹配", hotelCity: "安图" };
   const result = await generateItineraryDayTitles({
-    product: privateProduct, itinerary: [stayDay], sourceText: () => "",
+    product: privateProduct, itinerary: [stayDay], sourceText: () => "二道白河-长白山北坡，住二道白河，含雪岭门票",
     generate: async () => [{ day: 2, title: "二道白河-长白山北坡-住二道白河【含雪岭门票】" }],
   });
   assert.equal(result[0]!.title, "二道白河-长白山北坡-住二道白河【含雪岭门票】");
@@ -191,4 +192,13 @@ test("营销词只能出现在括号拓展里，玩法节点本身仍被拦", ()
   const fitted = String(ensureDayTitleFits(privateProduct, day).title);
   assert.ok(!fitted.includes("网红"), fitted);
   assert.ok(fitted.includes("雪岭") || fitted.includes("延吉"), fitted);
+});
+
+test("当天没有声明含项，模型不能添加门票或把不含改成含", async () => {
+  const day = { ...privateItinerary[1]!, hotel: "平台自动匹配", hotelCity: "安图" };
+  for (const source of ["", "二道白河-长白山北坡，不含雪岭门票", "含早餐"]) {
+    const result = await generateItineraryDayTitles({ product: privateProduct, itinerary: [day], sourceText: () => source,
+      generate: async () => [{ day: 2, title: "二道白河-长白山北坡-住二道白河【含雪岭门票】" }] });
+    assert.equal(result[0]!.title, day.title);
+  }
 });

@@ -28,6 +28,7 @@ export function applyInputProbePatch(product: Json, patch: InputProbePatch): Jso
 }
 
 export function autoFixNotice(fix: InputProbeAutoFix): string {
+  if (fix.via === "route") return `已按首日行政地点和行程住宿地核对 VBK，产品国家已补为「${fix.to}」。`;
   const how = fix.via === "suffix" ? "去掉后缀" : "AI 在 VBK 候选内选定并已重新核验";
   if (fix.patch.kind === "province") return `${fix.field}「${fix.from}」不是国家名，已按 VBK 的国家改为「${fix.to}」（AI 拆分，国家与 VBK 一致）`;
   if (fix.patch.kind === "addProvinceCountry") return `${fix.field}「${fix.from}」在 VBK 属于${fix.to}，已把「${fix.to}」加进产品省份（跨国行程，已重新核验通过）`;

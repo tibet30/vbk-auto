@@ -9,7 +9,7 @@ type Json = Record<string, unknown>;
 
 const MAX_KEYWORDS = 12;
 const MAX_SUGGESTIONS = 4;
-const MIN_PREFIX = 2;
+const ROUTE_SUFFIX = /(?:岛)?(?:东|西|南|北|环)线$/u;
 const TRANSFER_SUFFIX = /(?:接机|送机|接站|送站|接团|送团|市区|城区)$/u;
 const STAY_PREFIX = /^(?:入住|住宿于|住在|住宿|抵达|到达|前往|住|宿)/u;
 const HAN_NAME = /^[\p{Script=Han}]{2,8}$/u;
@@ -38,12 +38,6 @@ function namesOf(city: InputProbeCity): string {
   return toPlatformShortLocationName(city.cityName);
 }
 
-function leadingNames(keyword: string): string[] {
-  const names: string[] = [];
-  for (let length = keyword.length - 1; length >= MIN_PREFIX; length -= 1) names.push(keyword.slice(0, length));
-  return names;
-}
-
 export async function candidateCities(
   remote: InputProbeRemote, product: Json, province: string, exclude: string,
 ): Promise<InputProbeCity[]> {
@@ -61,12 +55,10 @@ export async function candidateCities(
     for (const city of results) {
       if (target.length >= 3 && namesOf(city) !== target && namesOf(city).startsWith(target)) prefixed.set(city.cityId, city);
     }
-    if (matched.length || keyword.length <= MIN_PREFIX) continue;
-    for (const name of leadingNames(keyword)) {
-      if (toPlatformShortLocationName(name) === excluded) continue;
-      const hit = (await search(name)).find((city) => city.cityName === name);
-      if (hit) { leading.set(hit.cityId, hit); break; }
-    }
+    const base = keyword.replace(ROUTE_SUFFIX, "");
+    if (matched.length || base === keyword || base.length < 2 || toPlatformShortLocationName(base) === excluded) continue;
+    const hit = (await search(base)).find(city => city.cityName === base);
+    if (hit) leading.set(hit.cityId, hit);
   }
   const pool = exact.size || leading.size ? new Map([...exact, ...leading]) : prefixed;
   return [...pool.values()].slice(0, MAX_SUGGESTIONS);
@@ -91,11 +83,6 @@ export function staySuggestions(day: number, cities: readonly InputProbeCity[]):
   }));
 }
 
-/**
- * 跨国行程建议：住宿/接团城市在 VBK 里唯一真实存在、但国家不在产品省份集合内时，
- * 把那个国家加进产品省份（境外产品可多国）。只有候选唯一落在单一境外国家时才给，
- * 多国歧义或该名字根本不在 VBK 时不给——避免把误解析的地名（如「上岛」）引到别国。
- */
 export async function crossCountrySuggestion(
   remote: InputProbeRemote, subject: InputProbeSubject, province: string,
 ): Promise<InputProbeSuggestion | undefined> {
@@ -115,15 +102,10 @@ export async function crossCountrySuggestion(
   };
 }
 
-/** 省份字段要写成的值：境内填城市实际所在的省份，境外只填国家。 */
 function regionNameOf(city: InputProbeCity, province: string): string {
   return isChinaMainlandProvinceName(province) ? city.provinceName.trim() : city.countryName.trim();
 }
 
-/**
- * 核验不过时的修改建议：城市名本身要改的给城市建议；名字其实是同一座城市、只是省份/国家对不上的，
- * 给改省份的建议（否则选中同名城市是空操作），并且不给改不出变化的建议。
- */
 export function inputProbeSuggestions(
   subject: InputProbeSubject, cities: readonly InputProbeCity[], province: string,
 ): InputProbeSuggestion[] {
@@ -131,7 +113,6 @@ export function inputProbeSuggestions(
   const sameCity = (city: InputProbeCity) => namesOf(city) === toPlatformShortLocationName(subject.value);
   const renames = cities.filter((city) => city.cityName !== subject.value);
   const city = subject.day === undefined ? anchorSuggestions(renames) : staySuggestions(subject.day, renames);
-  // 省份是产品级约束，只在接团城市上改；省份本身为空时不知道该属于哪个国家，不给改省份的建议。
   if (subject.day !== undefined || !province) return city;
   const regions = [...new Set(cities.filter(sameCity).map((candidate) => regionNameOf(candidate, province))
     .filter((region) => Boolean(region) && toPlatformShortLocationName(region) !== expected))];

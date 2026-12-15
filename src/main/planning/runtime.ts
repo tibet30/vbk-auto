@@ -1,19 +1,6 @@
+// 连接规划流程、产品持久化和平台资源查询。
 import { platformResourceGateway } from "../infrastructure/platform-resource-gateway.js";
 import type { ResourceQueryOverrides } from './resource-query-overrides.js';
-/**
- * 把规划子系统接到现有 VbkDatabase 的胶水代码（barrel）：
- *   - DbGenerationStateStore：把 PlanningGenerationState 存到 planning_generation 表；
- *   - DbOrchestratorRuntime：写产品模块、添加 research tasks、读历史 / 产品快照、
- *     从持久化产品反推「哪个模块已落地」；
- *   - province-scope.ts：省级地名归一 + 省级目的地接受度 + 跨区 POI 主城市解析；
- *   - basic-merges.ts：basicInfo / presentation / skeleton（operations）写入前
- *     对象级 merge；alignProvinceLevelBasicCities：skeleton 写入后把省级
- *     destinationCity 同步到 pickupCity。
- *
- * 这里不包含 provider / model 判断；调用方在 main.ts 里根据 settings 决定
- * 使用哪个 adapter。
- */
-
 import type { VbkDatabase } from "../infrastructure/database/database.js";
 import type { VbkBrowser } from "../infrastructure/vbk-browser.js";
 import { ProductMutationService } from "../application/product-mutation-service.js";
@@ -26,6 +13,7 @@ import { injectAccountButler } from "../operations/account-butler-inject.js";
 import { applyManualReviewField } from "../operations/manual-review-field.js";
 import { resolvePlanningPoiAutoSelection, type PoiAutoDisambiguator } from "./poi-auto-selection.js";
 import { historicalConfirmedPoiId } from "./historical-poi-selection.js";
+import { routePoiSelection } from "./poi-route-search.js";
 import { widenPoiSearch, type PoiNameProposer } from "./poi-alternative-search.js";
 import { originalOvernightRoute } from "../../shared/original-itinerary-route.js";
 import { mergePoiAdjudications } from "../../shared/poi-adjudication-receipt.js";
@@ -55,8 +43,6 @@ import {
   readValidProductButler,
 } from "./runtime/basic-merges.js";
 
-// Keep the historical runtime barrel imports stable while the implementation
-// lives in runtime-accepted-modules.ts.
 export { detectAcceptedModulesFromProduct, itineraryPoisAreComplete } from "./runtime-accepted-modules.js";
 
 export {
@@ -91,7 +77,6 @@ export class DbOrchestratorRuntime implements OrchestratorRuntime {
     private readonly trafficLineAvailabilityResolver?: (localProductId: string) => Promise<TrafficLineEndpointAvailability | null>,
     private readonly poiDisambiguate?: PoiAutoDisambiguator,
     private readonly resourceQueries?: ResourceQueryOverrides,
-    /** 境外景点原名查不到时，让 AI 给出同一地点的其他名称；未配置时保持只按原名搜索。 */
     private readonly poiNameProposer?: PoiNameProposer,
   ) {
     this.productMutations = productMutations ?? new ProductMutationService(db);
@@ -145,11 +130,14 @@ export class DbOrchestratorRuntime implements OrchestratorRuntime {
       disambiguate: this.poiDisambiguate,
     });
     const query = async () => {
+      const spotContext = context as { itineraryDay?: number } | undefined;
+      const routed = await routePoiSelection({ product: effective, keyword, day: spotContext?.itineraryDay,
+        search, select, availability: id => this.getPoiAvailability(id) });
+      if (routed) return routed;
       const detail = await search(keyword);
       const first = await select(detail);
       const reason = first.status === "uncertain" ? first.reason : undefined;
-      if (!this.poiNameProposer || (reason !== "no_candidate" && reason !== "identity_mismatch")) return first;
-      const spotContext = context as { itineraryDay?: number } | undefined;
+      if (reason !== "no_candidate" && reason !== "identity_mismatch") return first;
       const day = (Array.isArray(effective.itinerary) ? effective.itinerary as Array<Record<string, unknown>> : [])
         .find((item) => Number(item.day) === spotContext?.itineraryDay);
       const wider = await widenPoiSearch({ localProductId, keyword, product: effective, detail, search,
@@ -184,10 +172,6 @@ export class DbOrchestratorRuntime implements OrchestratorRuntime {
   async loadExistingResearchTasks(localProductId: string): Promise<Array<Pick<ResearchTaskProposal, "label" | "type">>> {
     const product = this.db.getProduct(localProductId);
     if (!product) return [];
-    // 规划子系统使用「全状态」dedupe：confirmed / resolved 的运营 / VBK
-    // 标记过的 research tasks 同样应当被视为已存在，避免下次 planning:start
-    // 或 resume 时再次生成同 label+type 的重复任务。手动按钮调用走同一接口，
-    // 与现有「重复添加视为同一任务」语义保持一致。
     return product.researchTasks.map((task) => ({ label: task.label, type: task.type }));
   }
 
@@ -195,8 +179,6 @@ export class DbOrchestratorRuntime implements OrchestratorRuntime {
     const product = this.db.getProduct(localProductId);
     if (!product) return { ok: false, reason: "产品不存在" };
     const existingButler = readValidProductButler(product.product);
-    // basicInfo is a shared object; replacing its root must preserve days/cities
-    // and other existing fields needed by itinerary and automation.
     if (module === "basicInfo") {
       const merged = mergeBasicInfo(product, value);
       value = merged.mergedValue;
@@ -224,11 +206,7 @@ export class DbOrchestratorRuntime implements OrchestratorRuntime {
       ? applyManualReviewField(result.product, { field: "butlerContact", selection: existingButler })
       : result.product;
     alignProvinceLevelBasicCities(productData, module, product.product);
-    // Notify so workspace readiness refreshes after agent/planning module writes.
     this.productMutations.commands.mergeChanges(localProductId, product, productData, 'ai', {
-      // 同日同名同类型的既有 POI 由统一写入口保留。规划模型重写文案时常会
-      // 回传空 poiName/poiId；它不是显式取消已核验绑定的指令。
-      // 改名、移除、类型转换或新的完整 POI 映射仍按传入值生效。
       preserveVerifiedItineraryPois: true,
     });
     const accountName = this.db.getSetting("vbkAccountName")?.value || null;
@@ -245,7 +223,6 @@ export class DbOrchestratorRuntime implements OrchestratorRuntime {
     const reason = planningWriteContractError(current, "itinerary", itinerary);
     if (reason) return { ok: false, reason };
     const next: Record<string, unknown> = { ...current.product, itinerary };
-    // AI 裁决凭证与绑定同一次写入：本轮裁决替换同槽旧凭证，失效凭证随之清理。
     const diagnostics = (current.product.diagnostics ?? {}) as Record<string, unknown>;
     const adjudications = mergePoiAdjudications(next, verifiedMappings, new Date().toISOString());
     if (adjudications.length || Array.isArray(diagnostics.poiAdjudications)) {

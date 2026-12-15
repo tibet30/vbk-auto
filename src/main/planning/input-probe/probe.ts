@@ -1,4 +1,5 @@
 // 核验接团和逐晚住宿城市，复查自动修正并报告待决项。
+import { resolveAmbiguousAnchor } from "./anchor-region.js";
 import { candidateCities, crossCountrySuggestion, inputProbeSuggestions, stripTransferSuffix } from "./suggest.js";
 import { crossCountryCityEvidence, probeFingerprint, probeSubjects } from "./inputs.js";
 import { applyInputProbePatch } from "./patch.js";
@@ -120,6 +121,20 @@ export async function probeProductInputs(
       }
     }
     if ("city" in resolved) continue;
+    if (subject.id === "anchor" && Number(resolved.failure.match(/无法唯一匹配：(\d+) 个规范候选/u)?.[1]) > 1) {
+      const result = province ? { suggestions: [], province: undefined } : await resolveAmbiguousAnchor(remote, working, subject);
+      if (result.province) {
+        const patch = { kind: "province" as const, province: result.province };
+        autoFixes.push({ id: "province", field: "产品国家", from: province, to: result.province, via: "route", patch });
+        working = applyInputProbePatch(working, patch);
+        province = result.province;
+        continue;
+      }
+      provinceBlocked = true;
+      findings.push({ ...subject, problem: `${subject.field}「${subject.value}」${friendlyReason(resolved.failure, province, false)}`,
+        suggestions: result.suggestions });
+      continue;
+    }
     const countryMismatch = /候选：\s*(?!无同名候选)\S/u.test(resolved.failure);
     if (subject.id === "anchor") provinceBlocked = countryMismatch;
     else if (provinceBlocked && countryMismatch) continue;
@@ -141,8 +156,11 @@ export async function probeProductInputs(
         continue;
       }
     }
-    const cities = await candidateCities(remote, product, province, subject.value);
-    const fix = await autoFix(remote, subject, cities, userIdea, assist.pick);
+    const explicitStay = subject.day !== undefined && sameShortName(crossCountryCityEvidence(working, subject), subject.value);
+    const candidates = await candidateCities(remote, product, province, subject.value);
+    const anchor = String(record(product.basicInfo).meetingCity ?? "");
+    const cities = explicitStay ? candidates.filter(item => !sameShortName(item.cityName, anchor)) : candidates;
+    const fix = await autoFix(remote, subject, cities, userIdea, explicitStay ? undefined : assist.pick);
     if (fix) {
       autoFixes.push(fix);
       working = applyInputProbePatch(working, fix.patch);

@@ -17,6 +17,7 @@ import { ensureTrafficLinePhase } from "../../ctrip/traffic-line/run-phase.js";
 import type { TrafficLineCopyRepair } from "../../ctrip/traffic-line/itinerary-copy-repair.js";
 import { advanceSavedProductWizardStage } from "../../ctrip/product-wizard.js";
 import { AutomationCancelledError } from "../automation.main.errors.js";
+import { approvalForRun } from "../../../../shared/agent-approval.js";
 import { trafficRouteReviewAuthorized } from "../../../../shared/traffic-route-review-approval.js";
 import {
   canReuseVerifiedItineraryReview,
@@ -71,11 +72,12 @@ export function buildFillMap(args: FillMapContext): Record<string, FillFn> {
       save: state => ctx.db.saveItineraryReviewUnlockState(state),
     },
   });
+  const reviewContext = () => ({
+    snapshot: ctx.db.getAgentSnapshot(localProductId),
+    state: ctx.db.getItineraryReviewUnlockState(localProductId),
+    productId: productId!,
+  });
   const requireItineraryReviewUnlock = async () => {
-    const previous = ctx.db.getItineraryReviewUnlockState(localProductId);
-    if (previous?.status === "verified" && previous.productId === productId && previous.receipt) {
-      return previous.receipt;
-    }
     const result = await unlockItineraryReview();
     if ("skipped" in result) {
       throw new Error("行程草稿已保存；“提交审核并下一步”需要本次独立授权，未继续套餐及后续模块。");
@@ -127,20 +129,12 @@ export function buildFillMap(args: FillMapContext): Record<string, FillFn> {
       return result;
     },
     itinerary: async () => {
-      if (canReuseVerifiedItineraryReview({
-        snapshot: ctx.db.getAgentSnapshot(localProductId),
-        state: ctx.db.getItineraryReviewUnlockState(localProductId),
-        productId: productId!,
-      })) {
-        const receipt = await requireItineraryReviewUnlock();
+      const review = reviewContext();
+      if (canReuseVerifiedItineraryReview(review)) {
         log("已复用本次批准流程的行程审核完整回读，不重复保存或提交审核。", "warning");
-        return { reviewOnly: true, receipt };
+        return { reviewOnly: true, receipt: review.state!.receipt! };
       }
-      if (canResumeVerifiedItineraryReviewOnly({
-        snapshot: ctx.db.getAgentSnapshot(localProductId),
-        state: ctx.db.getItineraryReviewUnlockState(localProductId),
-        productId: productId!,
-      })) {
+      if (canResumeVerifiedItineraryReviewOnly(review)) {
         const receipt = await requireItineraryReviewUnlock();
         log("已跳过重复保存行程；只读方案核验通过，继续本次已批准的行程审核。", "warning");
         return { reviewOnly: true, receipt };
@@ -188,9 +182,12 @@ export function buildFillMap(args: FillMapContext): Record<string, FillFn> {
     },
     preflight: async () => {
       if (!ctx.agentControlled) return runProductPreflightApi(page, productData, productId!);
-      const receipt = await submitItineraryReview();
+      const review = reviewContext();
+      const childrenOnly = approvalForRun(review.snapshot)?.trafficChildrenOnly === true;
+      const receipt = childrenOnly ? undefined
+        : canReuseVerifiedItineraryReview(review) ? review.state!.receipt! : await submitItineraryReview();
       const result = await runProductPreflightApi(page, productData, productId!, {
-        itineraryTourInfoId: receipt.tourInfoId,
+        itineraryTourInfoId: receipt?.tourInfoId,
       });
       if (!result.menus.fullyUnlocked) throw new Error("行程审核后菜单未保持全部解锁，已停止完成预检。");
       return result;

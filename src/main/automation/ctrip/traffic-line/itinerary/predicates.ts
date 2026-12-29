@@ -1,13 +1,11 @@
-/**
- * traffic-line/itinerary.ts（predicates 子模块）：
- *   判定 flight / train 节点是否"可用"的小谓词。
- *   - hasFlightCard / hasTrainCard：节点至少有一个可用的 package 或 legacy 卡片；
- *   - hasUsablePackageFlight / hasUsableLegacyFlight：航班卡片有 flightNo / 出发到达站；
- *   - hasUsablePackageTrain / hasUsableLegacyTrain：火车卡片有 trainNo / 出发到达站；
- *   - hasNamedCode：通用"是否有命名/代号"判定，覆盖 code / name / locationCode / stationName。
- */
-
+// 判断航班和列车节点的类型及卡片信息是否完整。
 import { list, record, text, type JsonRecord } from "../client.js";
+
+import type { TrafficLineVariant } from "../../../../../shared/contracts-traffic-line.js";
+
+export function expectedTrafficKey(variant: TrafficLineVariant): number {
+  return variant === "flightRoundTrip" ? 2 : 14;
+}
 
 export function hasFlightCard(node: JsonRecord): boolean {
   return list(node.tourDailyPackageFlights).some(hasUsablePackageFlight)

@@ -1,3 +1,4 @@
+// 注册行程审核与标签解锁的独立确认、执行与只读核查入口。
 import { randomUUID } from "node:crypto";
 import type { MainIpcContext } from "./context.js";
 import { secureIpcMain as ipcMain, assertTrustedSender } from "../infrastructure/ipc-sender.js";
@@ -35,8 +36,8 @@ export function registerItineraryReviewUnlockIpc(context: MainIpcContext) {
     assertTrustedSender(event, "automation:prepareItineraryReviewUnlock");
     return unlock.prepare(requireId(id));
   });
-  ipcMain.handle("automation:executeItineraryReviewUnlock", (event, token: unknown) => {
-    assertTrustedSender(event, "automation:executeItineraryReviewUnlock");
+  ipcMain.handle("automation:executeItineraryReviewUnlock", async (_event, token: unknown) => {
+    await context.desktopAccess.assertAllowed("提交行程审核并解锁标签");
     return unlock.execute(requireId(token));
   });
   ipcMain.handle("automation:refreshItineraryReviewUnlock", (event, id: unknown) => {

@@ -1,8 +1,9 @@
+// 展示账号登录、切换与验证失败反馈。
 import { useEffect, useState } from "react";
 import { ArrowRight, CircleAlert, Eye, EyeOff, LoaderCircle, RefreshCw, ShieldCheck, WifiOff } from "lucide-react";
 import type { AppAuthCaptcha, AppAuthLoginInput } from "../../../shared/contracts-auth";
 import { APP_NAME, LOGO_ALT, LOGO_URL } from "../brand";
-import { api } from "../helpers";
+import { api } from "../helpers/constants";
 import type { AppAuthController } from "./AppAuthContext";
 import { appAuthErrorMessage, appAuthLoginError, type AppAuthLoginError } from "./app-auth-error";
 import styles from "./LoginPage.module.less";

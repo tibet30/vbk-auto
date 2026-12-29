@@ -1,9 +1,11 @@
+// 验证智能体运行、授权、收据与重启恢复的数据库契约。
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { VbkDatabase } from "../../src/main/infrastructure/database/database.js";
+import { createAgentRuntime } from "../../src/main/agent-runtime/index.js";
 
 const OWNER = 1001;
 
@@ -141,7 +143,23 @@ test("授权记录可撤销，不确定收据只能单向收敛", () => {
   assert.equal(noop.status, "failed", "已收敛的收据不得翻转");
 });
 
-test("中断恢复只影响 executing 动作与 queued/running 运行", () => {
+test("排队或运行中尚未派发动作时重启，等待人工继续且不影响终态", () => {
+  const { db, threadId, runId } = seeded();
+  const other = db.createAgentThread(OWNER, { title: "正在运行" });
+  const running = db.createAgentRun(OWNER, { threadId: other.id, intent: "尚未派发" });
+  db.updateAgentRun(OWNER, running.id, { status: "running" });
+  const done = db.createAgentRun(OWNER, { threadId, intent: "已完成" });
+  db.updateAgentRun(OWNER, done.id, { status: "completed", completedAt: new Date().toISOString() });
+  assert.equal(db.markInterruptedAgentToolCallsUncertain("应用重启"), 0);
+  assert.equal(db.recoverInterruptedAgentRuns("应用重启"), 2);
+  assert.equal(db.getAgentRun(OWNER, runId)?.status, "needs_attention");
+  assert.equal(db.getAgentRun(OWNER, running.id)?.status, "needs_attention");
+  assert.equal(db.getAgentRun(OWNER, done.id)?.status, "completed", "已完成的运行不受影响");
+  assert.deepEqual(db.listAgentActionReceipts(OWNER, threadId), []);
+  assert.equal(db.recoverInterruptedAgentRuns("应用重启"), 0);
+});
+
+test("已派发的写操作中断时，运行与收据均待核查，禁止直接续跑或重发", async () => {
   const { db, threadId, runId } = seeded();
   const call = db.insertAgentToolCall(OWNER, {
     runId,
@@ -161,8 +179,22 @@ test("中断恢复只影响 executing 动作与 queued/running 运行", () => {
   assert.equal(db.markInterruptedAgentToolCallsUncertain("应用重启"), 1);
   assert.equal(db.getAgentToolCall(OWNER, call.id)?.status, "uncertain");
   assert.equal(db.recoverInterruptedAgentRuns("应用重启"), 1);
-  assert.equal(db.getAgentRun(OWNER, runId)?.status, "needs_attention");
+  assert.equal(db.getAgentRun(OWNER, runId)?.status, "uncertain");
   assert.equal(db.getAgentRun(OWNER, done.id)?.status, "completed", "已完成的运行不受影响");
+  const receipts = db.listAgentActionReceipts(OWNER, threadId);
+  assert.equal(receipts.length, 1);
+  assert.equal(receipts[0].status, "uncertain");
+  assert.equal(receipts[0].toolCallId, call.id);
+  assert.equal(receipts[0].idempotencyKey, call.idempotencyKey);
+  assert.equal(receipts[0].id, db.getAgentToolCall(OWNER, call.id)?.receiptId);
+  const { runs } = createAgentRuntime(db);
+  assert.deepEqual(runs.recoverInterrupted(), { runs: 0, toolCalls: 0 });
+  await assert.rejects(runs.resume({
+    ownerUserId: OWNER, threadId, history: [],
+    provider: async () => { throw new Error("未核查前不得调用模型"); },
+  }), /先核查/);
+  assert.deepEqual(db.listAgentActionReceipts(OWNER, threadId), receipts);
+  assert.equal(db.getAgentRun(OWNER, runId)?.status, "uncertain");
 });
 
 test("同毫秒写入按插入顺序返回，不依赖随机主键", () => {

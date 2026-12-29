@@ -14,6 +14,7 @@
  * core-snapshot.ts 里只放 barrel / 类型 / 公开 helper。
  */
 
+import { approvalForRun } from "../../../shared/agent-approval.js";
 import type {
   AgentApproval, AgentEvent, AgentInputRequest, AgentRun, AgentRunStatus, AgentSnapshot,
 } from "../../../shared/contracts.js";
@@ -136,11 +137,7 @@ export class AgentSnapshotManager {
   }
 
   validApproval(snapshot: AgentSnapshot): AgentApproval | undefined {
-    const event = [...snapshot.events].reverse().find((candidate) => candidate.type === "approval"
-      && candidate.runId === snapshot.run?.id
-      && (candidate.data?.approval as AgentApproval | undefined)?.status === "approved"
-      && (candidate.data?.approval as AgentApproval | undefined)?.intentVersion === snapshot.run?.intentVersion);
-    return event?.data?.approval as AgentApproval | undefined;
+    return approvalForRun(snapshot);
   }
 
   createApproval(

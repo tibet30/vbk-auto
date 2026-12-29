@@ -1,5 +1,5 @@
+// 初始化 Electron 主进程、装配业务依赖并管理应用生命周期。
 import { installProductAgent } from "./agent/integration-setup.js";
-/** Electron main process entry and application bootstrap. */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { app, BrowserWindow } from "electron";
@@ -270,9 +270,7 @@ app.whenReady().then(async () => {
     withKnownVbkAccount,
     desktopAccess: vbkBindings.desktopAccess,
     completedPoiBackfillPlanner,
-    // safeRemoveLegacyCiphertext 实际接收 (db, key) 双参；context 接口签名第一参是 VbkDatabase
-    // 但调用方只传 key。包一层把 db 固定为本模块持有的 db 实例即可。
-    safeRemoveLegacyCiphertext: ((key: string) => safeRemoveLegacyCiphertext(db, key)) as unknown as (db: VbkDatabase, key: string) => void,
+    safeRemoveLegacyCiphertext,
     detectProviderIdInMain,
     emitProductIfKnown,
     logPoiManualIpc,

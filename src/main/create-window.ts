@@ -13,7 +13,7 @@ import { installContentSecurityPolicy } from "./infrastructure/csp.js";
 import { openExternalUrl } from "./infrastructure/external-url.js";
 import { safeRendererSend } from "./infrastructure/renderer-send.js";
 import type { MiniMaxService } from "./minimax/minimax.js";
-import { rendererRecoveryDelay, shouldRecoverRenderer } from "./renderer-recovery.js";
+import { bindVbkVisibilityToRenderer, rendererRecoveryDelay, shouldRecoverRenderer } from "./renderer-recovery.js";
 
 interface CreateMainWindowArgs {
   db: VbkDatabase;
@@ -130,6 +130,7 @@ export async function createMainWindow(args: CreateMainWindowArgs): Promise<Main
     setActiveAccountKey: (key) => args.db.setSetting("vbkActiveAccountKey", key),
     clearActiveAccountKey: () => args.db.deleteSetting("vbkActiveAccountKey"),
   }, args.initialiseVbkBrowser !== false);
+  bindVbkVisibilityToRenderer(window.webContents, browser);
   const automation = new DraftAutomation(
     args.db,
     browser,

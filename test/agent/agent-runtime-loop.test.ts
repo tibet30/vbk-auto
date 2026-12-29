@@ -1,3 +1,4 @@
+// 验证模型对话的操作审批与中断恢复。
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
@@ -190,9 +191,11 @@ test("重启后待审批动作仍可恢复，中断的执行转 uncertain", asyn
   assert.equal(recovery.runs, 1);
   assert.equal(recovery.toolCalls, 1);
   const after = restarted.runs.snapshot({ ownerUserId: OWNER, threadId, workingDirectory: dir });
-  assert.equal(after.run?.status, "needs_attention");
+  assert.equal(after.run?.status, "uncertain");
   assert.equal(after.toolCalls[0].status, "uncertain");
-  assert.equal(after.receipts.length, 0);
+  assert.equal(after.receipts.length, 1);
+  assert.equal(after.receipts[0].status, "uncertain");
+  assert.equal(after.receipts[0].id, after.toolCalls[0].receiptId);
 });
 
 test("模型空响应时运行记下中文原因，抛出的错误也不再是 SDK 原文", async () => {

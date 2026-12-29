@@ -1,24 +1,9 @@
-/**
- * traffic-line/itinerary.ts（card-builders 子模块）：
- *   构造 / 完善 traffic 节点的 flight / train 卡片：
- *   - finaliseTrafficNode          根据 variant 把 traffic 节点收尾（包 package + legacy + useSegmentConfig 关闭）；
- *   - trafficNodeWithRequiredCard  按 variant 调 train / flight 两个分支构造包 + legacy；
- *   - flightPackageCard            新建一个 flight package 占位卡；
- *   - completeFlightPackageCard    补全既有卡的出发 / 到达机场；
- *   - flightLegacyCard             新建一个 flight legacy 占位；
- *   - trainNodeWithRequiredCard    按 direction 构造 train 包 + legacy；
- *   - completeTrainPackageCard     补全既有卡的出发 / 到达站；
- *   - trainPackageCard             新建一个 train package 占位；
- *   - trafficEndpointPlaceholder   出发地 / 目的地占位对象；
- *   - trainLegacyCard              新建一个 train legacy 占位。
- */
-
+// 构建并补全交通子产品的航班和列车卡片。
 import { emptyTourDailyFlight, emptyTourDailyTrain } from "../../itinerary-api/info-skeletons.js";
 import { list, record, type JsonRecord } from "../client.js";
 import type { TrafficLineEndpointPlan, TrafficLineVariant } from "../../../../../shared/contracts-traffic-line.js";
-import { expectedTrafficKey } from "./traffic-merge.js";
 import { isTrafficNode } from "./readback.js";
-import { hasNamedCode, hasUsableLegacyFlight, hasUsableLegacyTrain, hasUsablePackageFlight, hasUsablePackageTrain } from "./predicates.js";
+import { expectedTrafficKey, hasNamedCode, hasUsableLegacyFlight, hasUsableLegacyTrain, hasUsablePackageFlight, hasUsablePackageTrain } from "./predicates.js";
 
 export function finaliseTrafficNode(
   node: JsonRecord,

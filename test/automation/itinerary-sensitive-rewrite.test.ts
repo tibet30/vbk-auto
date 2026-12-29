@@ -1,3 +1,4 @@
+// 校验行程敏感词改写的路径、等价性和草稿保存边界。
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -43,7 +44,7 @@ test("定位并局部改写 other/free 景点描述，保留名称、类型、�
   const value = product();
   value.itinerary[0].spots = [
     { name: "镇邦美食街", kind: "other", description: "晚餐打卡镇邦美食街，体验夜骑楼风情。", poiName: "镇邦美食街", poiId: 7 },
-    { name: "自由活动", kind: "free", description: "夜骑街区体验", poiName: "官方自由活动", poiId: 8 },
+    { name: "自由活动", kind: "free", description: "夜骑楼风情体验", poiName: "官方自由活动", poiId: 8 },
   ];
   assert.deepEqual(findSensitiveItineraryPaths(value, ["夜骑"]), [
     "/itinerary/0/spots/0/description", "/itinerary/0/spots/1/description",
@@ -51,12 +52,12 @@ test("定位并局部改写 other/free 景点描述，保留名称、类型、�
   applySensitiveItineraryRewrite(value, {
     reply: "已改写", patch: [
       { op: "replace", path: "/itinerary/0/spots/0/description", value: "晚餐打卡镇邦美食街，体验骑楼街区风情。" },
-      { op: "replace", path: "/itinerary/0/spots/1/description", value: "晚间街区漫步体验" },
+      { op: "replace", path: "/itinerary/0/spots/1/description", value: "骑楼街区风情体验" },
     ], questions: [], researchTasks: [],
   }, ["夜骑"]);
   assert.deepEqual(value.itinerary[0].spots, [
     { name: "镇邦美食街", kind: "other", description: "晚餐打卡镇邦美食街，体验骑楼街区风情。", poiName: "镇邦美食街", poiId: 7 },
-    { name: "自由活动", kind: "free", description: "晚间街区漫步体验", poiName: "官方自由活动", poiId: 8 },
+    { name: "自由活动", kind: "free", description: "骑楼街区风情体验", poiName: "官方自由活动", poiId: 8 },
   ]);
 });
 
@@ -145,20 +146,20 @@ test("支持解析含空格与结尾提示的非法关键词文案", () => {
 test("审核校验驳回第1天自由活动详情时，只改写该活动文案", () => {
   const value = product();
   value.itinerary[0].activities = [
-    { time: "晚上", title: "泡温泉", detail: "体验太白山唐镇南山温泉，含室外汤池与药浴。", type: "free", durationMinutes: 120 },
+    { time: "晚上", title: "泡温泉", detail: "首次到访太白山唐镇南山温泉，含室外汤池与药浴。", type: "free", durationMinutes: 120 },
   ];
-  assert.deepEqual(findSensitiveItineraryPaths(value, ["药浴"]), ["/itinerary/0/activities/0/detail"]);
+  assert.deepEqual(findSensitiveItineraryPaths(value, ["首次"]), ["/itinerary/0/activities/0/detail"]);
   applySensitiveItineraryRewrite(value, {
     reply: "已改写",
     patch: [{
       op: "replace",
       path: "/itinerary/0/activities/0/detail",
-      value: "体验太白山唐镇南山温泉室外汤池。",
+      value: "初到太白山唐镇南山温泉，含室外汤池与药浴。",
     }],
     questions: [], researchTasks: [],
-  }, ["药浴"]);
+  }, ["首次"]);
   assert.deepEqual(value.itinerary[0].activities, [
-    { time: "晚上", title: "泡温泉", detail: "体验太白山唐镇南山温泉室外汤池。", type: "free", durationMinutes: 120 },
+    { time: "晚上", title: "泡温泉", detail: "初到太白山唐镇南山温泉，含室外汤池与药浴。", type: "free", durationMinutes: 120 },
   ]);
 });
 
@@ -183,14 +184,14 @@ test("AI 只允许改命中路径：返回其他文案路径时拒绝落库", ()
 test("草稿保存被平台驳回时重写命中文案并重跑保存", async () => {
   const value = product();
   value.itinerary[0].activities = [
-    { time: "晚上", title: "泡温泉", detail: "体验太白山唐镇南山温泉，含室外汤池与药浴。", type: "free" },
+    { time: "晚上", title: "泡温泉", detail: "首次到访太白山唐镇南山温泉，含室外汤池与药浴。", type: "free" },
   ];
   const updates: Array<[string, string, string]> = [];
   let calls = 0;
   const result = await fillItineraryWithSensitiveRewrite({
     ctx: { itineraryCopyRewriter: async () => ({
       reply: "已改写",
-      patch: [{ op: "replace", path: "/itinerary/0/activities/0/detail", value: "体验太白山唐镇南山温泉室外汤池。" }],
+      patch: [{ op: "replace", path: "/itinerary/0/activities/0/detail", value: "初到太白山唐镇南山温泉，含室外汤池与药浴。" }],
       questions: [], researchTasks: [],
     }) },
     localProductId: "local",
@@ -198,15 +199,15 @@ test("草稿保存被平台驳回时重写命中文案并重跑保存", async ()
     log: () => {},
     executeItinerary: async () => {
       calls += 1;
-      if (calls === 1) throw new Error("VBK 行程草稿校验(saveType=2)失败（Ack=Failure）：非法关键词：药浴");
+      if (calls === 1) throw new Error("VBK 行程草稿校验(saveType=2)失败（Ack=Failure）：非法关键词：首次");
       return { savedWith: "itinerary-api", days: 1, apiResult: {} };
     },
     dbUpdate: (id, updated, status) => { updates.push([id, status, (updated as any).itinerary[0].activities[0].detail]); },
   });
   assert.equal(calls, 2);
   assert.equal(result.savedWith, "itinerary-api");
-  assert.deepEqual(updates, [["local", "automating", "体验太白山唐镇南山温泉室外汤池。"]]);
-  assert.equal(value.itinerary[0].activities[0].detail, "体验太白山唐镇南山温泉室外汤池。");
+  assert.deepEqual(updates, [["local", "automating", "初到太白山唐镇南山温泉，含室外汤池与药浴。"]]);
+  assert.equal(value.itinerary[0].activities[0].detail, "初到太白山唐镇南山温泉，含室外汤池与药浴。");
 });
 
 test("没有配置行程文案改写器时如实上抛平台错误", async () => {

@@ -1,10 +1,11 @@
+// 保存并回读携程平台酒店自动匹配规则。
 import { unchangedResourceSegments } from "./resource-segment-readback.js";
 import { toPlatformShortLocationName } from "../../../shared/location-short-name.js";
 import { toVbkCityName } from "../../../shared/region-overrides.js";
 import { normalisePlatformHotelProduct, platformHotelStayGroups, validPlatformHotelRules } from "../../../shared/platform-hotel-rules.js";
 import { hasItineraryHotelStay } from "../../../shared/itinerary-hotel.js";
 import { productNeedsVehicleResource } from "../../../shared/product-form.js";
-import { normalizeHotelResourceLayout } from "./hotel-resource-api.js";
+import { normalizeHotelResourceLayout } from "./hotel-resource-layout.js";
 import { ensureResourceSegmentsDraftApi, getProductSegmentsApi, segmentsFromPayload, saveProductSegmentApi, initializeResourceSegmentsDraftApi } from "./vehicle-resource-api.js";
 import { finalizeParentResourceSegments } from "./resource-segment-finalization.js";
 import { buildPlatformHotelRule, platformHotelRuleMatches, platformHotelRuleFailureDetail } from "./hotel-rule-protocol.js";

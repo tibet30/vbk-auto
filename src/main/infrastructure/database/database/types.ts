@@ -1,14 +1,4 @@
-/**
- * VbkDatabase 方法签名集合（interface）。
- *
- * 由 database.ts 用 `class VbkDatabase implements VbkDatabasePrototype` 引入；
- * 各子文件的方法集合（settingsMethods / productMethods / ...）会通过
- * `Object.assign(VbkDatabase.prototype, ...)` 在运行时挂载到原型上。
- *
- * 类型层面：把签名集中在 types.ts 让 TS 看到完整的方法表；运行时层面：
- * 实现放在子文件里，类 body 只保留公共成员（extensionUserIdResolver 等）。
- */
-
+// 声明 VbkDatabase 按职责装配的各项持久化接口。
 import type {
   AccountFixedInfo,
   AccountFixedInfoField,
@@ -189,6 +179,7 @@ export interface VbkDatabasePrototype {
   deletePlanningState(localProductId: string): void;
   recoverOrphanPlanningStates(): string[];
   getAgentSnapshot(localProductId: string): AgentSnapshot | undefined;
+  returnAutomationToPlanning(snapshot: AgentSnapshot, run: AutomationRun): void;
   saveAgentSnapshot(snapshot: AgentSnapshot): void;
 
   // memory + cache

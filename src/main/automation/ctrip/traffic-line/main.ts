@@ -1,14 +1,5 @@
-/**
- * 可恢复的完整交通子产品流水线：站点规划 → 关系 → 图文 → 资源 → 行程 → 条款 →
- * 有效化 → 聚合回读。每一检查点均在远端读回之后才通知外层持久化。
- *
- * 拆分子文件：
- *   - main-types.ts   : TrafficLineApiOptions / TrafficLineApiResult 等公共类型；
- *   - main/process-target.ts : 单子产品流水线（站点规划到激活）。
- *
- * 主函数现在只剩「过滤 / 调度 / 整组聚合回读」三段，逻辑更易读。
- */
-
+// 调度交通子产品的并行录入与整组回读，退回规划时停止派发后续请求。
+import { ItineraryCopyReplanningError } from "../../automation.main/itinerary-copy-safety.js";
 import {
   trafficLineLabel,
   type TrafficLineVariant,
@@ -135,7 +126,17 @@ export async function ensureTrafficLineApi(
   }
   options.onEndpointPlan?.(endpoints);
 
-  const childResults = await Promise.all(targets.map((target) => processTrafficLineTarget(page, parentProductId, target, endpoints, options)));
+  const stop = new AbortController();
+  const childPage = interruptibleTrafficPage(page, stop.signal);
+  const copyRepair = options.copyRepair && { ...options.copyRepair, signal: stop.signal };
+  const tasks = targets.map(target =>
+    processTrafficLineTarget(childPage, parentProductId, target, endpoints, { ...options, copyRepair }));
+  const childResults = await Promise.all(tasks).catch(async error => {
+    stop.abort(error);
+    // 已发出的请求仍可能返回创建凭证，等同批子任务结束再交回外层释放产品锁。
+    await Promise.allSettled(tasks);
+    throw error;
+  });
   const pending = childResults.flatMap((result) => "pending" in result ? [result.pending] : []);
   skipped.push(...childResults.flatMap((result) => "skipped" in result ? [result.skipped] : []));
   if (!pending.length) {
@@ -158,6 +159,7 @@ export async function ensureTrafficLineApi(
       },
     );
   } catch (error) {
+    if (error instanceof ItineraryCopyReplanningError) throw error;
     const reason = error instanceof Error ? error.message : String(error);
     for (const child of pending) {
       const progress = child.snapshot();
@@ -181,6 +183,24 @@ export async function ensureTrafficLineApi(
     });
   }
   return { enabled: true, children, skipped };
+}
+
+function interruptibleTrafficPage(page: TrafficLinePage, signal: AbortSignal): TrafficLinePage {
+  return {
+    nativeOnly: page.nativeOnly,
+    evaluate: (fn, arg) => {
+      signal.throwIfAborted();
+      return page.evaluate(fn, arg);
+    },
+    vbkSessionFetch: page.vbkSessionFetch && (request => {
+      signal.throwIfAborted();
+      return page.vbkSessionFetch!(request);
+    }),
+    vbkSessionGetText: page.vbkSessionGetText && (request => {
+      signal.throwIfAborted();
+      return page.vbkSessionGetText!(request);
+    }),
+  };
 }
 
 export type { PendingTrafficLineChild };

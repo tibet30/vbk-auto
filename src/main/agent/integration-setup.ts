@@ -26,7 +26,7 @@ import { gatewayAttributionFields, productAttribution } from "../ai/product-attr
 import { createAgentBusinessTools, agentProductVersion } from "./integration.js";
 import { agentPlannerContextForRun, agentTaskContext } from "./integration-context.js";
 import { agentCompletionGate, approvalForRun, buildAgentApproval, recoverEquivalentApproval } from "./integration-gates.js";
-import { requestsFreshAutomationRun, requestsLegacyShellReplacement } from "./core-workflow-replay.js";
+import { requestsLegacyShellReplacement } from "./core-workflow-replay.js";
 import { preparationApprovalBlockReason } from "../planning/preparation-completion.js";
 import { inspectManualCoverAsset } from "../automation/manual-cover-asset.js";
 import { agentApprovalScopeError, assertAgentWriteAuthorized, normalizeAgentApprovalScope } from "./integration-guard.js";
@@ -36,7 +36,6 @@ import { recordAgentUsage } from "./integration-usage.js";
 import { estimateAiUsageCostCny } from "../../shared/ai-usage-cost.js";
 import { refreshSatisfiedResearchTasks } from "../operations/research-refresh.js";
 import { resolvedProductQuestions } from "./pending-question-reconciliation.js";
-import { needsTrafficLineBackfill } from "../automation/traffic-line-backfill.js";
 import { isPreparationRun } from "./preparation-run.js";
 import { runQueuedApprovedWorkflow } from "./queued-approved-workflow.js";
 import { prepareUserInstruction } from "./integration-setup/prepare-user-instruction.js";
@@ -57,6 +56,7 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
   const { db, getSettings, apiKey, productWorkflows, remoteProducts, readiness, emitProduct } = context;
   const emitAgentSnapshot = (snapshot: Parameters<NonNullable<MainIpcContext["emitAgentSnapshot"]>>[0]) => context.emitAgentSnapshot?.(snapshot);
   context.agentCore = new AgentCore({
+    desktopAccess: context.desktopAccess,
     externalAgentActionsEnabled: context.externalAgentActionsEnabled,
     safeStartupLocalPreparationReady: (localProductId) => readiness(localProductId).ready,
     preparationProduct: (localProductId) => db.getProduct(localProductId),
@@ -172,10 +172,10 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
     }),
     accountFor: async (localProductId) => {
       if (context.externalAgentActionsEnabled === false) throw new Error(SAFE_STARTUP_EXTERNAL_ACTION_BLOCK_REASON);
-      const product = db.getProduct(localProductId);
-      if (!product) throw productNotFound(localProductId);
       const remote = await remoteProducts.get(localProductId);
       const login = await productWorkflows.runVbkPageExclusive(() => context.browser.status(true));
+      const product = db.getProduct(localProductId);
+      if (!product) throw productNotFound(localProductId);
       const accountKey = login.loginAccount?.trim() || login.accountName?.trim();
       if (!login.loggedIn || !accountKey) throw new Error("未验证当前 VBK 登录账号，不能授权或写入。");
       if (remote.vbkAccount && remote.vbkAccount !== accountKey) throw new Error("当前 VBK 账号与产品绑定账号不一致，不能授权或写入。");
@@ -211,33 +211,9 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
           : `重新录入全部阶段，保留当前方案和 VBK 产品 ${current.productId}，最终回读后保存未提审草稿。${confirmation.summary}` };
     },
     prepareWizardStageRetry: (localProductId, phase) => prepareWizardStageRetry(context, localProductId, phase),
-    /**
-     * 授权交接的隐式语义（这张表决定调用方该期待什么）：
-     *
-     *   | 入参特征                                                                | 实际行为                                                  |
-     *   | ------------------------------------------------------------------------ | --------------------------------------------------------- |
-     *   | `approval.wizardStageRetry` 已设置                                       | 转交给 stage retry 路径，不进完整 worklflow              |
-     *   | 远端已 succeeded 且无交通待补录 且非显式 fresh 重录                       | 仅 `completeApprovedWorkflow`（本地终态过渡，不重放 VBK）|
-     *   | 其它一切（包括失败 / 续跑 / 显式 fresh 重录 / 交通待补录）                | `runQueuedApprovedWorkflow`：异步列出阶段，准备续跑     |
-     *
-     * 「隐式成功 dispatch」是关键设计点：远端成功可能早于 AgentCore 收到完成回调
-     * 落地（用户在网页上保存草稿、桌面进程被中途打断）；启动恢复路径应补齐本地
-     * 终态过渡，但**永远不要重放已经写过的阶段**，否则会重复写入 VBK。
-     */
     handoffApprovedWorkflow: (localProductId, approval) => {
       if (approval.wizardStageRetry) return handoffWizardStageRetry(context, localProductId, approval);
-      // A remote-successful automation can outlive an interrupted desktop
-      // process before AgentCore receives its completion callback. Resume the
-      // local terminal transition only; never replay completed VBK phases.
-      const current = db.getProduct(localProductId);
-      if (current?.automation?.status === "succeeded" && !needsTrafficLineBackfill(current)
-        && !requestsFreshAutomationRun(approval, current.automation.id)) {
-        void context.agentCore?.completeApprovedWorkflow(localProductId, approval.id);
-        return true;
-      }
-      // This is intentionally detached from the Agent turn. From this point on
-      // the automation runner owns phase ordering, retries and remote readback;
-      // no model completion is scheduled between phase writes.
+      // 阶段指纹和审核回执由录入运行器统一核验，历史成功不能替代当前方案。
       void runQueuedApprovedWorkflow({
         id: localProductId, approval, coordinator: productWorkflows,
         snapshot: () => db.getAgentSnapshot(localProductId) ?? undefined,
@@ -323,12 +299,15 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
     context.automation.setRunVbkPageExclusive((task) => productWorkflows.runVbkPageExclusive(task));
     context.automation.setProductMutations(context.productMutations);
     context.automation.setAgentWriteGuard(async (localProductId, phase) => {
+      const remote = await remoteProducts.get(localProductId);
       const login = await context.browser.status(true);
+      const account = login.loginAccount?.trim() || login.accountName?.trim() || "";
+      await context.desktopAccess.assertAllowed("录入产品");
+      if (account !== context.desktopAccess.currentAccountKey()) throw new Error("桌面授权账号与当前登录账号不一致。");
       const product = db.getProduct(localProductId);
       if (!product || !login.loggedIn) throw new Error("请登录产品对应的 VBK 账号。");
-      const remote = await remoteProducts.get(localProductId);
-      assertAgentWriteAuthorized({ ...product, vbkAccount: remote.vbkAccount }, db.getAgentSnapshot(localProductId), phase,
-        login.loginAccount?.trim() || login.accountName?.trim() || "");
+      if (product.vbkAccount && product.vbkAccount !== account) throw new Error("本地产品与当前登录账号不一致。");
+      assertAgentWriteAuthorized({ ...product, vbkAccount: remote.vbkAccount }, db.getAgentSnapshot(localProductId), phase, account);
     });
   };
 }

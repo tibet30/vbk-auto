@@ -1,6 +1,8 @@
+// 根据已保存的产品重新检查待答问题及可恢复的规划步骤。
 import type { AgentSnapshot } from "../../shared/contracts.js";
 import { isPreparationRun } from "./preparation-run.js";
 import { requiredItineraryPoiSatisfaction } from "./core-preparation-poi-input.js";
+import { approvalForRun } from "../../shared/agent-approval.js";
 import type { AgentSnapshotManager } from "./core-snapshot.js";
 import type { AgentCoreDependencies } from "./types.js";
 import { canAutomaticallyAnswerProductQuestion, isAutomaticProductInputRun } from "./automatic-product-input.js";
@@ -30,7 +32,7 @@ export function refreshPendingInput(args: {
   }
   const questions = request.questions;
   const canAutomaticallyResume = isAutomaticProductInputRun(deps, snapshot) && !snapshot.uncertainWrite && !snapshot.pendingApproval
-    && !hasActiveApprovedIntent(snapshot) && !hasRemoteWriteInRun(snapshot);
+    && !approvalForRun(snapshot) && !hasRemoteWriteInRun(snapshot);
   if (canAutomaticallyResume && questions.every(canAutomaticallyAnswerProductQuestion)) {
     const resolved = deps.resolvedPendingQuestions?.(id, questions) ?? [];
     const answers = { ...request.defaultAnswers,
@@ -65,7 +67,7 @@ export function refreshPendingInput(args: {
   const canResume = isPreparationRun(snapshot)
     && !snapshot.uncertainWrite
     && !snapshot.pendingApproval
-    && !hasActiveApprovedIntent(snapshot)
+    && !approvalForRun(snapshot)
     && !hasRemoteWriteInRun(snapshot)
     && !resolved.some((item) => item.pause);
   if (!canResume) {
@@ -115,13 +117,6 @@ function recoverDomesticShortPoiRiskInput(args: {
   return { changed: true, shouldSchedule: false };
 }
 
-function hasActiveApprovedIntent(snapshot: AgentSnapshot): boolean {
-  return snapshot.events.some((event) => event.runId === snapshot.run?.id && event.type === "approval"
-    && event.data?.approval && typeof event.data.approval === "object"
-    && (event.data.approval as { status?: unknown; intentVersion?: unknown }).status === "approved"
-    && (event.data.approval as { intentVersion?: unknown }).intentVersion === snapshot.run?.intentVersion);
-}
-
 function hasRemoteWriteInRun(snapshot: AgentSnapshot): boolean {
   return snapshot.events.some((event) => event.runId === snapshot.run?.id && event.type === "tool_result"
     && event.data?.remoteWrite === true);
@@ -132,7 +127,7 @@ function resumeManualPoiBlocked(args: {
 }): PendingInputRefresh {
   const { id, snapshot, deps, snapshots } = args;
   if (snapshot.run?.status !== "paused" || !isPreparationRun(snapshot) || snapshot.uncertainWrite || snapshot.pendingApproval
-    || hasActiveApprovedIntent(snapshot) || hasRemoteWriteInRun(snapshot)) return { changed: false, shouldSchedule: false };
+    || approvalForRun(snapshot) || hasRemoteWriteInRun(snapshot)) return { changed: false, shouldSchedule: false };
   const latestPause = [...snapshot.events].reverse().find((event) => event.runId === snapshot.run?.id
     && event.type === "status" && event.data?.status === "paused");
   if (latestPause?.data?.manualPoiBlocked !== true) return { changed: false, shouldSchedule: false };

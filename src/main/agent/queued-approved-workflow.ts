@@ -1,3 +1,4 @@
+// 交接已确认的录入任务并在获得队列后复核授权。
 import type { AgentApproval, AgentSnapshot } from "../../shared/contracts.js";
 import { logWarn } from "../../shared/log-timestamp.js";
 import type { ProductWorkflowCoordinator } from "../application/product-workflow-coordinator.js";
@@ -17,7 +18,7 @@ export async function runQueuedApprovedWorkflow(args: {
   try {
     const started = await args.coordinator.runQueuedAutomation(args.id, async () => {
       const current = args.snapshot();
-      if (current?.run?.status !== "running" || approvalForRun(current)?.id !== args.approval.id) return false;
+      if (current?.run?.status !== "running" || current.uncertainWrite || approvalForRun(current)?.id !== args.approval.id) return false;
       await args.execute();
       return true;
     });

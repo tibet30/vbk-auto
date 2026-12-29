@@ -1,5 +1,5 @@
 // 保存平台自动匹配规则、逐晚住宿城市及原文明确包含的酒店早餐。
-import { normalisePlatformHotelCopy, cleanPlatformHotelCopy } from "./platform-hotel-copy.js";
+import { PLATFORM_HOTEL_DESCRIPTION, normalisePlatformHotelCopy, cleanPlatformHotelCopy } from "./platform-hotel-copy.js";
 import { hasItineraryHotelStay, needsItineraryHotelCandidates, normaliseReturnDayLodging, NO_ITINERARY_HOTEL } from "./itinerary-hotel.js";
 import { hotelStayRequirement } from "./hotel-stay-requirement.js";
 import { toPlatformShortLocationName } from "./location-short-name.js";
@@ -11,7 +11,7 @@ import { spotNamedHotelCity } from './hotel-city-evidence.js';
 
 type Json = Record<string, any>;
 export interface PlatformHotelRules { autoMatch: boolean; grades: number[] }
-export const PLATFORM_HOTEL_DESCRIPTION = "使用携程平台酒店，自动匹配三钻、四钻、五钻酒店";
+export { PLATFORM_HOTEL_DESCRIPTION };
 export const PLATFORM_HOTEL_MODEL_TOKEN = "platform_auto_3_4_5";
 export const PLATFORM_HOTEL_GUIDE = `住宿统一为“${PLATFORM_HOTEL_DESCRIPTION}”。hotelCity 填当晚实际住宿的行政城市短名；住宿默认使用平台资源，无需本地资源准备或酒店选择。只保留住宿城市和晚数，不指定酒店，不保留逐晚钻级、民宿或距离限制，不生成 hotelCandidates、hotelRequirement。无住宿日保持无当日住宿安排。`;
 export function defaultPlatformHotelRules(): PlatformHotelRules { return { autoMatch: true, grades: [3, 4, 5] }; }

@@ -1,5 +1,6 @@
+// 识别已完成阶段中因规划改动而必须重新录入的部分。
 import type { AutomationRun, ProductDetail } from "../../../shared/contracts.js";
-import { completedEntryPhaseIsCurrent } from "../../application/product-entry-phase-fingerprint.js";
+import { completedEntryPhaseCheck } from "../../application/product-entry-phase-fingerprint.js";
 import { keptCompletedPhase } from "../phase-retry.js";
 
 export function staleCompletedEntryPhases(
@@ -7,10 +8,11 @@ export function staleCompletedEntryPhases(
   phases: readonly string[],
   legacyPlanChanged = false,
 ): string[] {
+  const isCurrent = completedEntryPhaseCheck(product);
   return phases.filter((phase) => {
     const row = product.automation?.phases.find((item) => item.phase === phase);
     if (row?.status !== "completed") return false;
-    const current = completedEntryPhaseIsCurrent(product, phase);
+    const current = isCurrent(phase);
     return current === false || (current === undefined && legacyPlanChanged);
   });
 }

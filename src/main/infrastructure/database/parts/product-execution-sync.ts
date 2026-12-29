@@ -1,9 +1,10 @@
+// 从底层查询与任务存储构建执行服务，事务性同步状态和诊断。
 import type Database from 'better-sqlite3';
 import { ProductExecutionService } from '../../../application/product-execution-service.js';
 import { mergeAgentDiagnostics } from '../../../application/product-diagnostics.js';
 import { getProduct } from './products/import.js';
-import { getAgentSnapshot } from './agent.js';
-import { createWorkflowTask, latestWorkflowTaskForProduct, updateWorkflowTask, listWorkflowTasks } from './workflow-tasks.js';
+import { getAgentSnapshot } from './agent-snapshot-reader.js';
+import { createWorkflowTask, latestWorkflowTaskForProduct, updateWorkflowTask, listWorkflowTasks } from './workflow-task-store.js';
 import { record } from '../../../../shared/product-storage-projection.js';
 
 export function synchronizeProductExecution(db: Database.Database, id: string) {

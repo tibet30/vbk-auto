@@ -1,10 +1,13 @@
-import type { AgentApproval, AgentSnapshot } from '../../shared/contracts-agent.js';
+// 仅为当前已批准方案的受控录入更新推进版本。
+import { approvalForRun } from "../../shared/agent-approval.js";
+import type { AgentSnapshot } from '../../shared/contracts-agent.js';
 import { approvedPlanVersion } from './product-approval-projection.js';
 import { canonicalJson, record } from '../../shared/product-storage-projection.js';
 import { toPlatformShortLocationName } from '../../shared/location-short-name.js';
 
 function selections(product: Record<string, unknown>) {
   const basic = record(product.basicInfo); const ops = record(product.operations);
+  const traffic = record(ops.trafficLine);
   const platformHotelRules = ops.hotelMatchingMode === "rules";
   return {
     commercial: product.commercial,
@@ -13,10 +16,13 @@ function selections(product: Record<string, unknown>) {
     destinationCity: toPlatformShortLocationName(basic.destinationCity),
     hotelTier: platformHotelRules ? undefined : ops.hotelTier,
     hotelSource: platformHotelRules ? undefined : ops.hotelSource,
-    vehicle: ops.vehicleResource,
+    hotelMatchingMode: ops.hotelMatchingMode, hotelRules: ops.hotelRules,
+    vehicle: ops.vehicleResource, transport: ops.transport,
+    traffic: { enabled: traffic.enabled, variants: traffic.variants },
     itinerary: (Array.isArray(product.itinerary) ? product.itinerary : []).map(value => {
       const day = record(value);
-      return { day: day.day, hotelRequirement: day.hotelRequirement, hotelCandidates: day.hotelCandidates,
+      return { day: day.day, hotelCity: toPlatformShortLocationName(day.hotelCity),
+        hotelRequirement: day.hotelRequirement, hotelCandidates: day.hotelCandidates,
         spots: (Array.isArray(day.spots) ? day.spots : []).map(value => {
           const spot = record(value); return { name: spot.name, kind: spot.kind, poiId: spot.poiId, poiName: spot.poiName };
         }) };
@@ -32,10 +38,8 @@ export function advanceAutomationApproval(snapshot: AgentSnapshot, before: Recor
   const oldVersion = approvedPlanVersion({ product: before });
   const newVersion = approvedPlanVersion({ product: after });
   if (oldVersion === newVersion) return false;
-  const approval = [...snapshot.events].reverse().filter(event => event.runId === snapshot.run!.id
-    && event.type === 'approval').map(event => event.data?.approval as AgentApproval | undefined)
-    .find(value => value?.status === 'approved');
-  if (!approval || approval.intentVersion !== snapshot.run.intentVersion || approval.productVersion !== oldVersion) return false;
+  const approval = approvalForRun(snapshot);
+  if (!approval || approval.productVersion !== oldVersion) return false;
   approval.productVersion = newVersion;
   return true;
 }

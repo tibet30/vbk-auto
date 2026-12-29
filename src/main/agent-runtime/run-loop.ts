@@ -1,11 +1,4 @@
-/**
- * 多步模型—工具循环。
- *
- * 协议约束：一轮模型回复最多驱动一个动作。这样 `waiting_approval` 才是真正的
- * 持久化暂停点——transcript 永远停在「assistant 提出一次工具调用」之后，
- * 恢复时只需补上它的结果即可继续，不会出现缺失 tool result 的半截对话。
- */
-
+// 推进通用智能体的模型对话、目标解析、审批和动作执行。
 import type {
   AgentRun,
   AgentToolCallRecord,
@@ -173,7 +166,7 @@ async function dispatchAction(input: AdvanceAgentRunInput & {
   let diff: string | undefined;
   if (route.action.preview) {
     try {
-      const preview = await route.action.preview(input.call.arguments, context);
+      const preview = await route.action.preview(input.call.arguments, { ...context, target });
       summary = preview.summary;
       diff = preview.diff;
     } catch (error) {

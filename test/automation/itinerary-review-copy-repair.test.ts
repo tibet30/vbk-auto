@@ -1,3 +1,4 @@
+// 验证审核校验驳回后的等价文案改写、回存、重试预算和人工决策门禁。
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -7,7 +8,7 @@ import {
 } from "../../src/main/automation/automation.main/itinerary-review-copy-repair.js";
 import type { AutomationRunContext } from "../../src/main/automation/automation.main/automation.main.context.js";
 
-const REJECTED = "行程审核校验失败（Ack=Failure）：保存第1天行程描述，提示非法关键词：药浴，请修改后重新提交";
+const REJECTED = "行程审核校验失败（Ack=Failure）：保存第1天行程描述，提示非法关键词：首次，请修改后重新提交";
 
 function product() {
   return {
@@ -16,7 +17,7 @@ function product() {
       title: "西安接站·太白山唐镇·温泉疗愈",
       description: "专车西安接站，前往太白山唐镇入住。",
       activities: [
-        { time: "晚上", title: "泡温泉", detail: "体验太白山唐镇南山温泉，含室外汤池与药浴。", type: "free" },
+        { time: "晚上", title: "泡温泉", detail: "首次到访太白山唐镇南山温泉，含室外汤池与药浴。", type: "free" },
       ],
     }],
   };
@@ -48,7 +49,7 @@ test("平台在只读校验驳回非法关键词时自动改写、重存草稿�
     rewriter: async (request) => {
       requests.push(request);
       return { reply: "已改写", patch: [{
-        op: "replace", path: "/itinerary/0/activities/0/detail", value: "体验太白山唐镇南山温泉室外汤池。",
+        op: "replace", path: "/itinerary/0/activities/0/detail", value: "初到太白山唐镇南山温泉，含室外汤池与药浴。",
       }], questions: [], researchTasks: [] };
     },
   });
@@ -66,12 +67,12 @@ test("平台在只读校验驳回非法关键词时自动改写、重存草稿�
 
   assert.deepEqual(result, { verified: true });
   assert.equal(submitCalls, 2);
-  assert.equal(value.itinerary[0].activities[0].detail, "体验太白山唐镇南山温泉室外汤池。");
-  assert.deepEqual(saved, ["persisted", "体验太白山唐镇南山温泉室外汤池。"]);
-  assert.deepEqual(requests[0].targets, [{ path: "/itinerary/0/activities/0/detail", value: "体验太白山唐镇南山温泉，含室外汤池与药浴。" }]);
-  assert.match(requests[0].message, /药浴/);
+  assert.equal(value.itinerary[0].activities[0].detail, "初到太白山唐镇南山温泉，含室外汤池与药浴。");
+  assert.deepEqual(saved, ["persisted", "初到太白山唐镇南山温泉，含室外汤池与药浴。"]);
+  assert.deepEqual(requests[0].targets, [{ path: "/itinerary/0/activities/0/detail", value: "首次到访太白山唐镇南山温泉，含室外汤池与药浴。" }]);
+  assert.match(requests[0].message, /首次/);
   assert.deepEqual(feedback.map((entry) => [entry.word, entry.module, entry.paths]), [
-    ["药浴", "itinerary", ["/itinerary/0/activities/0/detail"]],
+    ["首次", "itinerary", ["/itinerary/0/activities/0/detail"]],
   ]);
   assert.ok(logs.some((line) => /自动改写/.test(line)));
 });
@@ -80,9 +81,9 @@ test("已学习到的行程驳回词在首次提交前就被预处理", async ()
   const value = product();
   let submitCalls = 0;
   const { ctx } = fakeContext({
-    words: ["药浴"],
+    words: ["首次"],
     rewriter: async () => ({ reply: "已改写", patch: [{
-      op: "replace", path: "/itinerary/0/activities/0/detail", value: "体验太白山唐镇南山温泉室外汤池。",
+      op: "replace", path: "/itinerary/0/activities/0/detail", value: "初到太白山唐镇南山温泉，含室外汤池与药浴。",
     }], questions: [], researchTasks: [] }),
   });
   const result = await runItineraryReviewWithCopyRepair({
@@ -94,7 +95,7 @@ test("已学习到的行程驳回词在首次提交前就被预处理", async ()
   });
   assert.deepEqual(result, { verified: true });
   assert.equal(submitCalls, 1);
-  assert.equal(value.itinerary[0].activities[0].detail, "体验太白山唐镇南山温泉室外汤池。");
+  assert.equal(value.itinerary[0].activities[0].detail, "初到太白山唐镇南山温泉，含室外汤池与药浴。");
 });
 
 test("非只读校验失败的错误不进入自动修复", async () => {
@@ -175,14 +176,14 @@ test("没有可定位文案或超出修复预算时如实上抛，不伪造成�
     itinerary: [{
       day: 1,
       title: "西安接站·太白山唐镇",
-      description: "傍晚体验药浴。",
-      activities: [{ time: "晚上", title: "温泉体验", detail: "室外汤池。" }],
+      description: "欣赏巅峰景观。",
+      activities: [{ time: "晚上", title: "欣赏极致风光", detail: "室外汤池。" }],
     }],
   };
-  const rejectedWords = ["药浴", "温泉", "汤池"];
+  const rejectedWords = ["巅峰", "极致", "汤池"];
   let submits = 0;
   let rewrites = 0;
-  const neutral = (text: string) => rejectedWords.reduce((result, word) => result.replaceAll(word, "汤泉"), text);
+  const neutral = (text: string) => text.replace("巅峰", "高峰").replace("极致", "");
   const budget = fakeContext({
     rewriter: async (request) => {
       rewrites += 1;

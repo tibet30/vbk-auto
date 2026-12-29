@@ -1,3 +1,4 @@
+// 验证天数变更被拒后的审批约束、旧草稿保护和单次转新建流程。
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -61,7 +62,7 @@ const remoteDraft = (active = "D", releaseActive = "F") => ({ data: { saleContro
   baseInfo: { active }, meta: { auditStatus: "N", releaseActive } } });
 
 function approvalSnapshot(scope: string[]): AgentSnapshot {
-  const approval = { id: "approval-1", scope, status: "approved" };
+  const approval = { id: "approval-1", scope, status: "approved", intentVersion: "i" };
   return { localProductId: "p", events: [{ id: "e", runId: "r", type: "approval", content: "确认", createdAt: "x", data: { approval } }],
     run: { id: "r", status: "running", intentVersion: "i", createdAt: "x", updatedAt: "x" } } as unknown as AgentSnapshot;
 }

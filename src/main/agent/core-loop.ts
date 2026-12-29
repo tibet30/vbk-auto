@@ -1,3 +1,4 @@
+// 执行产品规划轮次，并在需要决策或外部操作时暂停。
 import type { AgentSnapshot } from "../../shared/contracts.js";
 import { logWarn } from "../../shared/log-timestamp.js";
 import { describeAgentFailure } from "./agent-failure.js";
@@ -34,6 +35,7 @@ export class AgentTurnLoop {
     this.active.add(id);
     try {
       for (let round = 0; round < 80; round += 1) {
+        await this.deps.desktopAccess?.assertAllowed("继续产品规划");
         const before = this.snapshots.load(id);
         if (before.run?.status !== "running" || before.uncertainWrite) break;
         const token = this.snapshots.token(before);

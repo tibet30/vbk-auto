@@ -1,13 +1,5 @@
-/**
- * 行程审核校验被平台以「非法关键词」驳回时的自动修复闭环：
- *
- *   命中路径定位 → AI 定点改写 → 落库 → 重存行程草稿（saveType=2，把修正后的
- *   文案推到远端草稿）→ 重新提交审核（saveType=8/3）。
- *
- * 只在「平台驳回只读校验、本次提交没有派发任何远端写入」时触发；已经发生真实
- * 写入后的失败仍然走 uncertain 人工核对门禁，不放宽既有安全边界。
- * 修复预算有上限，用尽后按普通阶段失败上抛，不伪造成功。
- */
+// 只在行程审核写入前校验驳回或命中已知词时核对并重存等价文案。
+import { copyWriteMayHaveOccurred, ItineraryCopyReplanningError } from "./itinerary-copy-safety.js";
 import type { AutomationRunContext } from "./automation.main.context.js";
 import { extractSensitiveWords } from "../../../shared/sensitive-words.js";
 import { findSensitiveItineraryPaths, type ItineraryCopyProduct } from "./itinerary-copy-paths.js";
@@ -55,7 +47,7 @@ export function domesticShortPoiDecisionMessage(
 
 /** 只读校验阶段的驳回：远端没有接受任何写入，可修正文案后重试。 */
 export function isValidationOnlyReviewFailure(error: unknown): boolean {
-  return Boolean(error && typeof error === "object"
+  return Boolean(!copyWriteMayHaveOccurred(error) && error && typeof error === "object"
     && (error as { itineraryReviewValidationOnly?: boolean }).itineraryReviewValidationOnly === true);
 }
 
@@ -77,7 +69,7 @@ function learn(args: ItineraryReviewCopyRepairArgs<unknown>, words: readonly str
     try {
       args.ctx.db.recordCopyFeedback({ word, module: "itinerary", paths: [...paths], source: "review-check", detail });
     } catch {
-      /* 学习失败不影响本次修复。 */
+      args.log("行程文案已改写，但平台反馈词未能保存。", "warning");
     }
   }
 }
@@ -90,10 +82,10 @@ async function repairCopy(
   const rewriter = args.ctx.itineraryCopyRewriter;
   const paths = findSensitiveItineraryPaths(args.product, words);
   if (!paths.length) {
-    throw new Error(`平台驳回了行程文案（${words.join("、")}），但未能在当前行程文案中定位命中字段。`);
+    throw new ItineraryCopyReplanningError(`平台驳回了行程文案（${words.join("、")}），但未能在当前行程文案中定位命中字段。`);
   }
   if (!rewriter) {
-    throw new Error(`平台驳回了行程文案（${words.join("、")}），但当前未配置行程文案改写器，无法自动修复。`);
+    throw new ItineraryCopyReplanningError(`平台驳回了行程文案（${words.join("、")}），但当前未配置行程文案改写器，无法自动修复。`);
   }
   args.log(`平台驳回行程文案“${words.join("、")}”，正在自动改写 ${paths.join("、")} 并重新保存行程草稿`, "warning");
   const response = await rewriter(itineraryRewriteRequest(args.product, words, paths));
@@ -134,7 +126,7 @@ export async function runItineraryReviewWithCopyRepair<T>(args: ItineraryReviewC
       if (!words.length) throw error;
       if (repairs >= maxRepairs) {
         args.log(`行程文案自动修复已使用 ${repairs}/${maxRepairs} 轮仍未通过平台校验：${message}`, "warning");
-        throw error;
+        throw new ItineraryCopyReplanningError(message);
       }
       await repairCopy(args, words, message);
       repairs += 1;

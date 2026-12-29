@@ -1,25 +1,13 @@
-/**
- * 子产品资源段 SOA 调用层：
- *   - getSegments / saveSegment / saveDepartureCities / publishSegmentModule / createProductDraft；
- *   - resolveTrafficLineModifyUser + trafficLineModifyUserFromState：取 VBK 会话当前操作账号。
- *
- * publishSegmentModule 超时兼容：
- *   - 超时不能猜测服务端是否已接受写入；
- *   - 仅当 publishedSegmentReadbackIsComplete（草稿已消耗 + 正式资源边界完整）
- *     时才把超时视为已落库。
- */
-
+// 保存与发布子产品资源草稿，超时后核对正式资源段。
 import { getVbkInitialState, postTrafficLineSoa, type JsonRecord, type TrafficLinePage } from "../client.js";
 import type { TrafficLineEndpointPlan, TrafficLineVariant } from "../../../../../shared/contracts-traffic-line.js";
 import { record, text } from "../client.js";
-import { publishedSegmentReadbackIsComplete } from "./readback.js";
+import { getSegments, publishedSegmentReadbackIsComplete } from "./readback.js";
 import { verifySegmentBoundaries } from "./boundaries.js";
 
 type City = JsonRecord;
 
-export async function getSegments(page: TrafficLinePage, productId: string): Promise<JsonRecord> {
-  return postTrafficLineSoa(page, "15638", "getSegments", { productId }, "读取子产品资源段");
-}
+export { getSegments };
 
 export async function saveSegment(page: TrafficLinePage, segment: JsonRecord): Promise<void> {
   await postTrafficLineSoa(page, "15638", "saveSegment", { segment }, "保存子产品资源段");

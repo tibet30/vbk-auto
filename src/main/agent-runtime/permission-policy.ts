@@ -9,6 +9,7 @@
  *  - 策略只看结构化的 `AgentActionTarget`，不读模型措辞。
  */
 
+import { isAbsolute } from "node:path";
 import type {
   AgentActionKind,
   AgentActionRisk,
@@ -31,14 +32,15 @@ export interface PermissionDecision {
 
 export function grantCoversAction(
   grant: AgentPermissionGrant,
-  input: { action: string; targetKey: string; toolCallId: string },
+  input: Pick<AgentActionTarget, "action" | "targetKey" | "accountKey"> & { toolCallId: string },
 ): boolean {
   if (grant.revokedAt) return false;
-  if (grant.action !== input.action) return false;
+  if (!input.accountKey || grant.accountKey !== input.accountKey || grant.action !== input.action) return false;
   if (grant.scope === "once") {
     return grant.toolCallId === input.toolCallId && grant.targetKey === input.targetKey;
   }
-  return isPathInside(grant.targetKey, input.targetKey);
+  return grant.targetKey === input.targetKey
+    || (isAbsolute(grant.targetKey) && isPathInside(grant.targetKey, input.targetKey));
 }
 
 export function evaluatePermission(input: {
@@ -60,6 +62,7 @@ export function evaluatePermission(input: {
   const matched = input.grants.find((grant) => grantCoversAction(grant, {
     action: input.target.action,
     targetKey: input.target.targetKey,
+    accountKey: input.target.accountKey,
     toolCallId: input.toolCallId,
   }));
   if (matched) {

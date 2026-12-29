@@ -1,3 +1,4 @@
+// 管理智能体任务列表与会话切换，选中任务后加载会话详情。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleAlert, X } from "lucide-react";
 import type {
@@ -9,11 +10,13 @@ import type { AgentThread, UpdateAgentThreadInput } from "../../../../shared/con
 import type { AppModel } from "../../app.main.model";
 import { api } from "../../helpers";
 import { AgentHome } from "./AgentHome";
-import { AgentThreadView } from "./AgentThreadView";
+import { deferView } from "../deferView";
 import { ThreadSidebar } from "./ThreadSidebar";
 import { nextEnabledSkills } from "./skill-scope";
 import { agentWorkspaceError, type AgentWorkspaceError } from "./workspace-error";
 import styles from "./workspace.module.less";
+
+const AgentThreadView = deferView(() => import("./AgentThreadView").then(m => m.AgentThreadView));
 
 type Bridge = NonNullable<ReturnType<typeof api>>;
 

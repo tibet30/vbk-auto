@@ -1,6 +1,8 @@
+// 验证 VBK 会话请求头、超时、原生请求回退和响应摘要。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { vbkSessionRequest } from "../../src/main/infrastructure/vbk-session-request.js";
+import { responseShapeCases } from "./vbk-session-request-response-fixture.js";
 
 function executablePage(cookie: string, fetchImpl: typeof fetch) {
   return {
@@ -24,12 +26,17 @@ function jsonResponse(payload: unknown, init: ResponseInit = {}) {
   return new Response(JSON.stringify(payload), { status: 200, ...init });
 }
 
-test("vbkSessionRequest 在浏览器上下文读取 CID、补 trace/header/body，并带 include 凭据", async () => {
-  let captured: { url: string; init: RequestInit } | null = null;
-  const page = executablePage("foo=bar; GUID=GUID-VALUE", async (url, init) => {
-    captured = { url: String(url), init: init ?? {} };
+function recordSessionRequest(cookie: string) {
+  const requests: Array<{ url: string; init: RequestInit }> = [];
+  const page = executablePage(cookie, async (url, init) => {
+    requests.push({ url: String(url), init: init ?? {} });
     return jsonResponse({ ResponseStatus: { Ack: "Success" } });
   });
+  return { page, requests };
+}
+
+test("vbkSessionRequest 在浏览器上下文读取 CID、补 trace/header/body，并带 include 凭据", async () => {
+  const { page, requests } = recordSessionRequest("foo=bar; GUID=GUID-VALUE");
   const result = await vbkSessionRequest(page, {
     endpoint: "https://online.ctrip.com/restapi/soa2/1/demo",
     browserRequestTimeoutMs: 1000,
@@ -47,23 +54,21 @@ test("vbkSessionRequest 在浏览器上下文读取 CID、补 trace/header/body�
   assert.equal(result.ctx.cookieNameCount, 2);
   assert.equal(result.ctx.hasGuidCookie, true);
   assert.equal(result.ctx.hasVbkLoginCidCookie, false);
+  assert.equal(requests.length, 1);
+  const [captured] = requests;
   assert.ok(captured);
-  assert.match(captured!.url, /_fxpcqlniredt=GUID-VALUE/);
-  assert.match(captured!.url, /x-traceID=GUID-VALUE-/);
-  assert.equal(captured!.init.credentials, "include");
-  assert.equal((captured!.init.headers as Record<string, string>)["x-tour-auth-from"], "vbk");
-  assert.equal((captured!.init.headers as Record<string, string>)["x-ctx-locale"], "zh-CN");
-  assert.equal((captured!.init.headers as Record<string, string>)["x-input-locale"], "zh-CN");
-  assert.equal((captured!.init.headers as Record<string, string>)["accept-language"], "zh-CN,zh;q=0.9");
-  assert.equal(JSON.parse(String(captured!.init.body)).head.cid, "GUID-VALUE");
+  assert.match(captured.url, /_fxpcqlniredt=GUID-VALUE/);
+  assert.match(captured.url, /x-traceID=GUID-VALUE-/);
+  assert.equal(captured.init.credentials, "include");
+  assert.equal((captured.init.headers as Record<string, string>)["x-tour-auth-from"], "vbk");
+  assert.equal((captured.init.headers as Record<string, string>)["x-ctx-locale"], "zh-CN");
+  assert.equal((captured.init.headers as Record<string, string>)["x-input-locale"], "zh-CN");
+  assert.equal((captured.init.headers as Record<string, string>)["accept-language"], "zh-CN,zh;q=0.9");
+  assert.equal(JSON.parse(String(captured.init.body)).head.cid, "GUID-VALUE");
 });
 
 test("vbkSessionRequest 保留图库请求需要的 header/referrer，并支持不追加 cid query", async () => {
-  let captured: { url: string; init: RequestInit } | null = null;
-  const page = executablePage("vbk_login_cid=CID-VALUE", async (url, init) => {
-    captured = { url: String(url), init: init ?? {} };
-    return jsonResponse({ ResponseStatus: { Ack: "Success" } });
-  });
+  const { page, requests } = recordSessionRequest("vbk_login_cid=CID-VALUE");
 
   await vbkSessionRequest(page, {
     endpoint: "https://online.ctrip.com/restapi/soa2/12719/searchImage",
@@ -81,26 +86,24 @@ test("vbkSessionRequest 保留图库请求需要的 header/referrer，并支持�
     body: { contentType: "json", head: { cid: "", lang: "01" }, imageIds: [1] },
   });
 
+  assert.equal(requests.length, 1);
+  const [captured] = requests;
   assert.ok(captured);
-  assert.doesNotMatch(captured!.url, /_fxpcqlniredt=/);
-  assert.match(captured!.url, /x-traceID=CID-VALUE-/);
-  assert.equal(captured!.init.credentials, "include");
-  assert.equal(captured!.init.referrer, "https://vbooking.ctrip.com/product/input/productImageText?pattern=1&from=vbk");
-  assert.equal(captured!.init.referrerPolicy, "strict-origin-when-cross-origin");
-  const headers = captured!.init.headers as Record<string, string>;
+  assert.doesNotMatch(captured.url, /_fxpcqlniredt=/);
+  assert.match(captured.url, /x-traceID=CID-VALUE-/);
+  assert.equal(captured.init.credentials, "include");
+  assert.equal(captured.init.referrer, "https://vbooking.ctrip.com/product/input/productImageText?pattern=1&from=vbk");
+  assert.equal(captured.init.referrerPolicy, "strict-origin-when-cross-origin");
+  const headers = captured.init.headers as Record<string, string>;
   assert.equal(headers["content-type"], "application/json;charset=UTF-8");
   assert.equal(headers["accept-language"], "zh-CN,zh;q=0.9");
   assert.equal(headers.cookieorigin, "https://vbooking.ctrip.com");
   assert.equal(headers["x-input-locale"], "zh-CN");
-  assert.equal(JSON.parse(String(captured!.init.body)).head.cid, "CID-VALUE");
+  assert.equal(JSON.parse(String(captured.init.body)).head.cid, "CID-VALUE");
 });
 
 test("vbkSessionRequest 支持资源页完整来源策略", async () => {
-  let captured: RequestInit | null = null;
-  const page = executablePage("GUID=CID-VALUE", async (_url, init) => {
-    captured = init ?? {};
-    return jsonResponse({ ResponseStatus: { Ack: "Success" } });
-  });
+  const { page, requests } = recordSessionRequest("GUID=CID-VALUE");
   await vbkSessionRequest(page, {
     endpoint: "https://online.ctrip.com/restapi/soa2/15638/getSubmitSegmentsResult",
     browserRequestTimeoutMs: 1000,
@@ -110,9 +113,11 @@ test("vbkSessionRequest 支持资源页完整来源策略", async () => {
     referrerPolicy: "no-referrer-when-downgrade",
     body: { head: { cid: "" }, productId: "78251133" },
   });
+  assert.equal(requests.length, 1);
+  const [captured] = requests;
   assert.ok(captured);
-  assert.equal(captured!.referrer, "https://vbooking.ctrip.com/product/input/newResourceRule?productid=78251133&from=vbk");
-  assert.equal(captured!.referrerPolicy, "no-referrer-when-downgrade");
+  assert.equal(captured.init.referrer, "https://vbooking.ctrip.com/product/input/newResourceRule?productid=78251133&from=vbk");
+  assert.equal(captured.init.referrerPolicy, "no-referrer-when-downgrade");
 });
 
 test("vbkSessionRequest 把超出安全整数的行程 ID 保留为精确字符串", async () => {
@@ -207,7 +212,7 @@ test("vbkSessionRequest 浏览器侧超时与 evaluate 超时都有明确错误"
     /浏览器请求超时/,
   );
 
-  const hangingPage = { async evaluate() { return new Promise(() => undefined); } };
+  const hangingPage = { evaluate: () => new Promise<never>(() => undefined) };
   await assert.rejects(
     vbkSessionRequest(hangingPage, {
       endpoint: "https://online.ctrip.com/restapi/soa2/1/demo",
@@ -253,85 +258,6 @@ test("页面导航销毁 evaluate 上下文时改用同分区原生请求", asyn
   assert.equal(nativeCalls, 1);
   assert.equal(result.status, 200);
 });
-
-// ─────────────────────────────────────────────────────────────────────────
-// 7. 真实 evaluate 闭包：responseDataItemCount 在 6 种响应形态下的归一化计数，
-//    以及 responseAck 的提取。不记录 / 不断言 cookie 值与原始 payload。
-// ─────────────────────────────────────────────────────────────────────────
-
-/**
- * 6 种 suggestPoi 响应形态：每种都构造 2 条候选，断言 ctx.responseDataItemCount === 2。
- * 同时验证 ctx.responseAck === "Success"。fetch 由 stub 直接接管，
- * 评估闭包会被真实执行（闭包内部的解析与 ctx 填充逻辑走完整路径）。
- */
-const responseShapeCases: Array<{ name: string; build: () => unknown }> = [
-  {
-    name: "顶层 poiDtos",
-    build: () => ({
-      ResponseStatus: { Ack: "Success", Errors: [] },
-      poiDtos: [
-        { poiId: 1, poiName: "A" },
-        { poiId: 2, poiName: "B" },
-      ],
-    }),
-  },
-  {
-    name: "顶层 body",
-    build: () => ({
-      ResponseStatus: { Ack: "Success", Errors: [] },
-      body: [
-        { poiId: 3, poiName: "C" },
-        { poiId: 4, poiName: "D" },
-      ],
-    }),
-  },
-  {
-    name: "顶层 poiList",
-    build: () => ({
-      ResponseStatus: { Ack: "Success", Errors: [] },
-      poiList: [
-        { poiId: 5, poiName: "E" },
-        { poiId: 6, poiName: "F" },
-      ],
-    }),
-  },
-  {
-    name: "data.poiDtos",
-    build: () => ({
-      ResponseStatus: { Ack: "Success", Errors: [] },
-      data: {
-        poiDtos: [
-          { poiId: 7, poiName: "G" },
-          { poiId: 8, poiName: "H" },
-        ],
-      },
-    }),
-  },
-  {
-    name: "data.poiList",
-    build: () => ({
-      ResponseStatus: { Ack: "Success", Errors: [] },
-      data: {
-        poiList: [
-          { poiId: 9, poiName: "I" },
-          { poiId: 10, poiName: "J" },
-        ],
-      },
-    }),
-  },
-  {
-    name: "data.body",
-    build: () => ({
-      ResponseStatus: { Ack: "Success", Errors: [] },
-      data: {
-        body: [
-          { poiId: 11, poiName: "K" },
-          { poiId: 12, poiName: "L" },
-        ],
-      },
-    }),
-  },
-];
 
 test("vbkSessionRequest evaluate 闭包：6 种响应形态下 responseDataItemCount 与 responseAck 正确", async () => {
   for (const shape of responseShapeCases) {

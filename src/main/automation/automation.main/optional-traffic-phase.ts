@@ -1,3 +1,5 @@
+// 隔离可跳过的子产品故障，保留需要重新决策的行程异常。
+import { ItineraryCopyReplanningError } from "./itinerary-copy-safety.js";
 import { runPhaseWithRecovery, type RecoveryContext, type RunPhaseOutcome } from "../recovery/recovery.js";
 import { AutomationCancelledError } from "./automation.main.errors.js";
 
@@ -13,6 +15,7 @@ export async function runDraftPhaseWithRecovery(ctx: RecoveryContext): Promise<R
     recordTrafficFailure(ctx, reason);
     return { status: "needs_user", finalError: reason };
   } catch (error) {
+    if (error instanceof ItineraryCopyReplanningError) throw error;
     if (error instanceof AutomationCancelledError || ctx.shouldCancel?.()) return { status: "cancelled" };
     const finalError = error instanceof Error ? error.message : String(error);
     recordTrafficFailure(ctx, finalError);

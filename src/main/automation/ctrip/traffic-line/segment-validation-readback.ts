@@ -1,6 +1,8 @@
+// 等待交通资源段及出发城市通过平台校验。
 import type { TrafficLineVariant, TrafficLineEndpointPlan } from "../../../../shared/contracts-traffic-line.js";
 import { list, record, type JsonRecord, type TrafficLinePage } from "./client.js";
-import { getSegments, verifySegmentBoundaries } from "./segments.js";
+import { getSegments } from "./segments/readback.js";
+import { verifySegmentBoundaries } from "./segments/boundaries.js";
 import { validatedDepartureCityReadbackIsComplete, verifyValidatedDepartureCityReadback } from "./segment-departure-cities.js";
 type City = JsonRecord;
 

@@ -1,3 +1,4 @@
+// 注册通用智能体的任务、工具授权和工作目录入口。
 import path from "node:path";
 import { app, dialog, shell } from "electron";
 import { secureIpcMain as ipcMain } from "../infrastructure/ipc-sender.js";
@@ -15,16 +16,24 @@ export function registerAgentWorkspaceIpc(context: MainIpcContext): void {
   ipcMain.handle("agentWorkspace:get", (_event, id: string) => workspace.open(String(id ?? "")));
   ipcMain.handle("agentWorkspace:update", (_event, id: string, patch) => workspace.update(String(id ?? ""), patch));
   ipcMain.handle("agentWorkspace:remove", (_event, id: string) => workspace.remove(String(id ?? "")));
-  ipcMain.handle("agentWorkspace:send", (_event, id: string, content: string) => workspace.send(String(id ?? ""), String(content ?? "")));
-  ipcMain.handle("agentWorkspace:approve", (_event, threadId: string, toolCallId: string, scope: string) =>
-    workspace.approve(String(threadId ?? ""), String(toolCallId ?? ""), scope === "thread" ? "thread" : "once"));
+  ipcMain.handle("agentWorkspace:send", async (_event, id: string, content: string) => {
+    await context.desktopAccess.assertAllowed("发送智能体消息");
+    return workspace.send(String(id ?? ""), String(content ?? ""));
+  });
+  ipcMain.handle("agentWorkspace:approve", async (_event, threadId: string, toolCallId: string, scope: string) => {
+    await context.desktopAccess.assertAllowed("批准智能体操作");
+    return workspace.approve(String(threadId ?? ""), String(toolCallId ?? ""), scope === "thread" ? "thread" : "once");
+  });
   ipcMain.handle("agentWorkspace:reject", (_event, threadId: string, toolCallId: string, reason?: string) =>
     workspace.reject(String(threadId ?? ""), String(toolCallId ?? ""), reason ? String(reason) : undefined));
   ipcMain.handle("agentWorkspace:reconcile", (_event, threadId: string, toolCallId: string) =>
     workspace.reconcile(String(threadId ?? ""), String(toolCallId ?? "")));
   ipcMain.handle("agentWorkspace:previewArtifact", (_event, threadId: string, receiptId: string) =>
     workspace.previewArtifact(String(threadId ?? ""), String(receiptId ?? "")));
-  ipcMain.handle("agentWorkspace:resume", (_event, threadId: string) => workspace.resume(String(threadId ?? "")));
+  ipcMain.handle("agentWorkspace:resume", async (_event, threadId: string) => {
+    await context.desktopAccess.assertAllowed("继续智能体任务");
+    return workspace.resume(String(threadId ?? ""));
+  });
   ipcMain.handle("agentWorkspace:capabilities", () => workspace.capabilities());
   ipcMain.handle("agentWorkspace:externalTools", () => workspace.externalTools.read());
   ipcMain.handle("agentWorkspace:saveExternalTools", (_event, servers: unknown) =>

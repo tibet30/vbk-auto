@@ -1,3 +1,5 @@
+// 协调草稿录入、阶段恢复与本次授权范围。
+import { canReuseVerifiedItineraryReview } from "./runtime/itinerary-review-unlock.js";
 import { approvalForRun, recoverEquivalentApproval } from "../../agent/integration-gates.js";
 import type { AutomationRunContext } from "./automation.main.context.js";
 import { productNotFound } from "../../infrastructure/db-errors.js";
@@ -185,8 +187,9 @@ export class DraftAutomation {
     if (!approval) throw new Error("缺少最终确认，不能录入。");
     const reviewApproval = itineraryReviewUnlockApproval(agent);
     const reviewState = reviewApproval ? this.db.getItineraryReviewUnlockState(localProductId) : undefined;
-    const reviewPending = Boolean(reviewApproval && (reviewState?.status !== "verified"
-      || reviewState.approvalId !== reviewApproval.id || reviewState.agentRunId !== agent.run.id));
+    const reviewPending = Boolean(reviewApproval && (!product.productId || !canReuseVerifiedItineraryReview({
+      snapshot: agent, state: reviewState, productId: product.productId,
+    })));
     const plan = approval.trafficChildrenOnly ? { kind: "traffic-backfill" as const }
       : approvedWorkflowPlan(product, approval.replayOfAutomationRunId,
         approval.generateTrafficChildren === true, reviewPending,

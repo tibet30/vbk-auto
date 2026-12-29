@@ -1,3 +1,5 @@
+// 依据持久化阶段和当前输入确定可恢复的录入位置。
+import { completedEntryPhaseCheck } from "../../application/product-entry-phase-fingerprint.js";
 import type { AutomationRun, ProductDetail } from "../../../shared/contracts.js";
 import { parseProduct } from "../schema/schema.js";
 import { draftPhasesFor } from "./automation.main.phases.js";
@@ -83,8 +85,7 @@ export function isVerifiedAutomationComplete(product: ProductDetail): boolean {
 
 /** Mother evidence is independent of a failed traffic execution status. */
 export function hasVerifiedMotherPhases(product: ProductDetail): boolean {
-  return Boolean(product.productId && product.automation
-    && product.automation.phases.some(item => item.phase === "preflight" && item.status === "completed")
-    && draftPhasesFor(parseProduct(product.product)).filter(phase => phase !== "trafficLine").every(phase =>
-      product.automation!.phases.some(item => item.phase === phase && item.status === "completed")));
+  if (!product.productId || !product.automation) return false;
+  const isCurrent = completedEntryPhaseCheck(product);
+  return draftPhasesFor(parseProduct(product.product)).every(phase => phase === "trafficLine" || isCurrent(phase) !== false);
 }

@@ -1,3 +1,4 @@
+// 验证桌面授权判定、缓存与账号切换时的请求隔离。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -212,4 +213,84 @@ test("判定变化才广播，重复同样的结论不重复通知界面", async
   clock.now += 6 * 60_000;
   await gate.check();
   assert.deepEqual(events.map((item) => item.state), ["allowed"]);
+});
+
+function delayedGate(t: test.TestContext) {
+  const replies: Array<(response: Response) => void> = [];
+  const events: DesktopAccessSnapshot[] = [];
+  const { gate } = gateFor(fixture(t), () => new Promise<Response>((resolve) => {
+    replies.push(resolve);
+  }), (snapshot) => events.push(snapshot));
+  return { gate, replies, events };
+}
+
+test("旧账号放行晚于新账号拒绝时，不覆盖新判定或广播，也不放行旧操作", async (t) => {
+  const { gate, replies, events } = delayedGate(t);
+  gate.observe("vbk_671205");
+  const pending = gate.assertAllowed("创建产品");
+  gate.observe("vbk_9999999");
+  replies[1](json(denyBody()));
+  const latest = await gate.check();
+  assert.equal(latest.reason, "not_whitelisted");
+  replies[0](json(allowBody()));
+  await assert.rejects(pending, /账号已切换/);
+  assert.equal(gate.peek(), latest);
+  assert.deepEqual(events, [latest]);
+  await assert.rejects(gate.assertAllowed("修改产品字段"), /不在授权名单内/);
+});
+
+test("旧请求先完成不会清除新账号的在途请求，同一账号的强制重查仍复用请求", async (t) => {
+  const { gate, replies } = delayedGate(t);
+  gate.observe("vbk_9999999");
+  const first = gate.check();
+  gate.observe("vbk_671205");
+  const current = gate.check();
+  replies[0](json(denyBody()));
+  await first;
+  assert.equal(gate.peek().state, "unknown");
+  gate.observe(" vbk_671205 ");
+  const retry = gate.check({ force: true });
+  assert.equal(replies.length, 2);
+  replies[1](json(allowBody()));
+  assert.equal(await retry, await current);
+  await gate.assertAllowed("创建产品");
+});
+
+test("退出登录后旧请求返回放行，仍保持未登录并拒绝写入", async (t) => {
+  const { gate, replies, events } = delayedGate(t);
+  gate.observe("vbk_671205");
+  const pending = gate.check();
+  gate.observe(null);
+  replies[0](json(allowBody()));
+  assert.equal((await pending).reason, "no_vbk_account");
+  assert.equal(gate.peek().reason, "no_vbk_account");
+  assert.deepEqual(events.map(event => event.reason), ["no_vbk_account"]);
+  await assert.rejects(gate.assertAllowed("创建产品"), /尚未登录/);
+});
+
+test("退出再登录同一账号，旧操作不能借用重新校验取得的授权", async (t) => {
+  const { gate, replies } = delayedGate(t);
+  gate.observe("vbk_671205");
+  const pending = gate.assertAllowed("创建产品");
+  gate.observe(null);
+  gate.observe("vbk_671205");
+  replies[1](json(allowBody()));
+  const latest = await gate.check();
+  replies[0](json(allowBody()));
+  await assert.rejects(pending, /账号已切换/);
+  assert.equal(gate.peek(), latest);
+  await gate.assertAllowed("创建产品");
+});
+
+test("命中缓存的写入在等待期间切换账号也要拒绝，并通知界面原判定已失效", async (t) => {
+  const { gate, replies, events } = delayedGate(t);
+  gate.observe("vbk_671205");
+  replies[0](json(allowBody()));
+  await gate.check();
+  const pending = gate.assertAllowed("创建产品");
+  gate.observe("vbk_9999999");
+  replies[1](json(denyBody()));
+  await assert.rejects(pending, /账号已切换/);
+  await gate.check();
+  assert.deepEqual(events.map(event => event.state), ["allowed", "unknown", "blocked"]);
 });

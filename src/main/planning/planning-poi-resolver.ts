@@ -1,8 +1,9 @@
+// 解析规划景点查询结果并执行同名消歧和名称校正。
 import type { PlanningPoiCandidate, PlanningPoiDisambiguationRequest, PlanningPoiDisambiguationResult, PlanningPoiNameCorrectionRequest, PlanningPoiNameCorrectionResult } from "../../shared/contracts-planning.js";
 import type { PoiSuggestDetailResult } from "../../shared/contracts-types.js";
 import { logInfo, logWarn } from "../../shared/log-timestamp.js";
 import { resolveAmbiguousPlanningPoi } from "./planning-poi-disambiguation.js";
-import { toPlanningCandidate } from "./planning-v2-pois.js";
+import { toPlanningCandidate } from "./planning-v2-pois/to-planning-candidate.js";
 
 export interface PlanningPoiLogContext {
   localProductId?: string;

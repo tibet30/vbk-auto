@@ -1,3 +1,4 @@
+// 验证境内短途 POI 风险确认、剔除凭证及方案重新核验。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentCore } from "../../src/main/agent/core.js";
@@ -85,7 +86,7 @@ test("同一天两个风险条目夹着其他景点时，不误删中间景点",
 });
 
 test("集成指令先处理显式恢复再执行确认剔除，不能清空本次 trusted removal", () => {
-  let detail = { ...product(), productJsonVersion: 1 };
+  let detail: ProductDetail = { ...product(), productJsonVersion: 1 };
   const question = domesticShortPoiRiskQuestion(RISK)!;
   const context = {
     db: { getProduct: () => detail },
@@ -97,7 +98,7 @@ test("集成指令先处理显式恢复再执行确认剔除，不能清空本�
   } as unknown as MainIpcContext;
   installProductAgent(context);
   const prepare = (context.agentCore as unknown as { deps: AgentCoreDependencies }).deps.prepareUserInstruction!;
-  const changed = prepare("product", "恢复D4冈仁波齐", { selectedQuestions: [{
+  const changed = prepare("product", "恢复D4冈仁波齐", { selectedLabels: [], selectedQuestions: [{
     id: question.id, label: question.label, selectedLabel: question.options![0]!.label,
   }] });
   assert.equal(changed, true);
@@ -109,9 +110,10 @@ test("集成指令先处理显式恢复再执行确认剔除，不能清空本�
 
 function harness() {
   let detail = product();
+  const productVersion = () => JSON.stringify(detail.product);
   let preparationCalls = 0;
   const approval: AgentApproval = {
-    id: "approval", productVersion: "version", accountKey: "account", scope: ["vbk.write_phase:itinerary"],
+    id: "approval", productVersion: productVersion(), accountKey: "account", scope: ["vbk.write_phase:itinerary"],
     summary: "录入", status: "approved", createdAt: "x", intentVersion: "intent",
   };
   const snapshots = new Map<string, AgentSnapshot>([["product", {
@@ -124,8 +126,8 @@ function harness() {
   }]]);
   const deps: AgentCoreDependencies = {
     id: (() => { let value = 0; return () => `id-${++value}`; })(),
-    tools: [], accountFor: async () => ({ accountKey: "account", productVersion: "version" }),
-    productFingerprint: async () => JSON.stringify(detail.product),
+    tools: [], accountFor: async () => ({ accountKey: "account", productVersion: productVersion() }),
+    productFingerprint: async () => productVersion(),
     prepareUserInstruction: (_id, _content, selection) => {
       preparationCalls += 1;
       const result = removeConfirmedDomesticShortPoiRisk(detail, selection?.selectedQuestions ?? []);

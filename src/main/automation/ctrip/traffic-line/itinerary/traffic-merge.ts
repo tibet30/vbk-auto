@@ -1,21 +1,9 @@
-/**
- * traffic-line/itinerary.ts（traffic-merge 子模块）：
- *   头/尾节点合并 / 校验 / 兜底替换：
- *   - mergeTrafficNodes：把 firstTransport / lastTransport 合并到 days[0] 与 days.at(-1)
- *     的 tourDailyInfos 中，按 variant 决定 firstNode / lastNode 并替换不完整节点；
- *   - verifyTrafficNodes：节点数 vs 期望天数，缺则抛错；
- *   - describeEdgeDays（私有）：把"首末日节点是否完整"写成短句，便于错误信息；
- *   - expectedTrafficKey：flightRoundTrip=2（航班 key），其他=14（火车 key）；
- *   - replaceIncompleteEdgeTraffic（私有）：把首尾不完整节点从 infos 数组里剔除，
- *     并在 start / end 位置补一个完整节点。
- *
- * 测试切片：traffic-line-empty-train-card / traffic-line-populated-flight-card 等
- * 会直接调用 mergeTrafficNodes + verifyTrafficNodes；本文件保留原签名。
- */
-
+// 合并并校验行程首末日交通节点，补齐缺失的交通卡片。
 import { list, record, text, type JsonRecord } from "../client.js";
 import type { TrafficLineEndpointPlan, TrafficLineVariant } from "../../../../../shared/contracts-traffic-line.js";
 import { finaliseTrafficNode, trafficNodeWithRequiredCard } from "./card-builders.js";
+import { expectedTrafficKey } from "./predicates.js";
+export { expectedTrafficKey };
 import { isCompleteTrafficNode, isTrafficNode } from "./readback.js";
 
 /**
@@ -87,11 +75,6 @@ function describeEdgeDays(tourInfo: JsonRecord, expected: number): string {
     });
     return `${labels[index]}[${nodes.join("、") || "无节点"}]`;
   }).join("；");
-}
-
-/** flightRoundTrip → 2（航班 activeType.key），其它 → 14（火车）。 */
-export function expectedTrafficKey(variant: TrafficLineVariant): number {
-  return variant === "flightRoundTrip" ? 2 : 14;
 }
 
 /** 把首尾不完整节点剔除并按 start / end 位置补一个完整节点。 */

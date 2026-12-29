@@ -1,3 +1,4 @@
+// 执行产品模块生成、确定性补全与保存后的独立核验。
 import { isReplayDataMissing } from "../../infrastructure/replay-data-error.js";
 import type { PlanningStageError, PlanningStageOutput } from "../../../shared/contracts-planning.js";
 import { constraintUserIdea } from "../../../shared/product-idea-optimization.js";
@@ -119,19 +120,22 @@ export class ProductGenerationService {
       const needsTitle = (day: JsonObject) => projected
         || Boolean(itineraryDayTitleProblem(String(day.title ?? ""), budget(day), dayTitleFacts(productJson, day)));
       const targets = itinerary.filter(needsTitle);
-      if (!targets.length) return module;
+      const sourceText = (day: number) => itineraryDaySourceText(product, day);
       const generate = this.deps.generateItineraryDayTitles;
-      const titled = generate
+      const titled = generate && targets.length
         ? await generateItineraryDayTitles({
           product: productJson,
           itinerary: targets,
-          sourceText: (day) => itineraryDaySourceText(product, day),
+          sourceText,
           generate: (requests) => generate(localProductId, requests),
           onWarning: (message) => logWarn("[planning] itinerary day title", { localProductId, message }),
         })
         : targets;
       const byDay = new Map(titled.map((day) => [Number(day.day), day]));
-      return { ...module, value: itinerary.map((day) => ensureDayTitleFits(productJson, byDay.get(Number(day.day)) ?? day)) };
+      return { ...module, value: itinerary.map((day) => {
+        const number = Number(day.day);
+        return ensureDayTitleFits(productJson, byDay.get(number) ?? day, sourceText(number));
+      }) };
     }));
     return { ...output, modules };
   }

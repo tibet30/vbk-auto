@@ -1,3 +1,4 @@
+// 注册产品 Agent 的对话、审批与运行控制入口，向界面投影脱敏快照。
 import type { AgentApprovalResponse, AgentIllegalKeywordRepairInput, AgentInputResponse, AgentSnapshot } from "../../shared/contracts.js";
 import { agentDisplaySnapshot, agentHistoryPage } from "../../shared/agent-display.js";
 import { sanitizeAgentSnapshot } from "../../shared/agent-snapshot-sanitize.js";
@@ -63,7 +64,10 @@ export function registerAgentIpc(context: MainIpcContext): void {
     return agent().approve(localProductId, response).then(emit);
   });
   ipcMain.handle("agent:pause", (_event, localProductId: string) => agent().pause(localProductId).then(emit));
-  ipcMain.handle("agent:resume", (_event, localProductId: string) => agent().resume(localProductId).then(emit));
+  ipcMain.handle("agent:resume", async (_event, localProductId: string) => {
+    await context.desktopAccess.assertAllowed("继续产品任务");
+    return agent().resume(localProductId).then(emit);
+  });
   ipcMain.handle("agent:abandon", (_event, localProductId: string) => agent().abandon(localProductId).then(emit));
 }
 

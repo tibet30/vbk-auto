@@ -1,3 +1,4 @@
+// 注册住宿规则草稿的重试确认、保存与回读入口。
 import { randomUUID } from "node:crypto";
 import type { MainIpcContext } from "./context.js";
 import { secureIpcMain as ipcMain, assertTrustedSender } from "../infrastructure/ipc-sender.js";
@@ -41,8 +42,8 @@ export function registerHotelDraftRetryIpc(context: MainIpcContext) {
     restoreHotelResourceCheckpoint(context.db, id); broadcast(id);
     return plan;
   });
-  ipcMain.handle("automation:saveHotelDraftRetry", (event, token: string) => {
-    assertTrustedSender(event, "automation:saveHotelDraftRetry");
+  ipcMain.handle("automation:saveHotelDraftRetry", async (_event, token: string) => {
+    await context.desktopAccess.assertAllowed("保存住宿规则草稿");
     return retry.execute(token);
   });
   ipcMain.handle("automation:refreshHotelDraftState", async (event, id: string) => {

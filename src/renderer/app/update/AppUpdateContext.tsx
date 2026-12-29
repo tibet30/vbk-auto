@@ -1,6 +1,7 @@
+// 管理应用更新状态、订阅和用户操作。
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { AppUpdateState } from "../../../shared/contracts";
-import { api } from "../helpers";
+import { api } from "../helpers/constants";
 import { cleanErrorMessage } from "./update-presentation";
 
 export type AppUpdateBusy = "checking" | "downloading" | "opening" | null;

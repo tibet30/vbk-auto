@@ -1,10 +1,5 @@
-/**
- * 初始结构化规划里的大交通判定。
- *
- * 行程 POI 已核验后，才具备首日 / 末日的真实城市。这里用同一 VBK 会话分别
- * 查询机场和火车站；只有相应接口确认成功的变体才会进入 operations.trafficLine。
- */
-
+// 在规划阶段结合运营配置与当前站点证据同步大交通方案。
+import { isReplayDataMissing } from "../infrastructure/replay-data-error.js";
 import {
   TRAFFIC_LINE_VARIANTS,
   normaliseTrafficLineConfig,
@@ -61,7 +56,8 @@ export async function syncInitialTrafficLineAvailability(
   let availability;
   try {
     availability = await runtime.resolveTrafficLineAvailability(localProductId);
-  } catch {
+  } catch (error) {
+    if (isReplayDataMissing(error)) throw error;
     // 失败不等于目的地没有大交通；下次 POI 已更完整或会话恢复后可以重试。
     return { status: "skipped", reason: "unconfirmed" };
   }

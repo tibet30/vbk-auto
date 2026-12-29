@@ -1,18 +1,11 @@
-/**
- * 核查与确认类 handler：
- *   - confirmTask：把运营填写的核查结果提交到 main 端，并触发一次 AI 续答
- *     以更新产品草稿；
- *   - resolveVehicleTask：让 VBK 后端去匹配一个用车资源组；成功后刷新 readiness；
- *   - refreshResearchIssues：重算并清理已由当前 product_json 满足的历史待处理事项。
- */
-
+// 提交人工核查、匹配车辆并在当前产品内刷新待处理事项和住宿草稿。
 import { api } from "../../helpers";
 import { usesPlatformHotelRules } from "../../../../shared/platform-hotel-rules.js";
 import type { PoiIssueDeleteTarget } from "../../../../shared/poi-issue-delete.js";
 import type { WorkflowDeps } from "./types.js";
 
-export function buildResearchHandlers(deps: WorkflowDeps) {
-  const { state, openLogin } = deps as WorkflowDeps & { openLogin: () => void };
+export function buildResearchHandlers(deps: WorkflowDeps & { openLogin: () => void; isCurrentProduct: () => boolean }) {
+  const { state, openLogin, isCurrentProduct } = deps;
   const {
     product,
     activeTask,
@@ -47,14 +40,15 @@ export function buildResearchHandlers(deps: WorkflowDeps) {
         product.id,
         `运营人员已完成「${activeTask.label}」核查，结果如下：${verificationNote.trim()}。请仅使用这段已核实信息更新产品草稿中对应字段；如仍缺少录入所需数据，请明确保留待核查项。`,
       );
+      if (!isCurrentProduct()) return;
       setVerificationNote("");
       setActiveTaskId(null);
       setJustConfirmedTaskId(confirmedId);
       window.setTimeout(() => {
-        setJustConfirmedTaskId((current) => (current === confirmedId ? null : current));
+        if (isCurrentProduct()) setJustConfirmedTaskId((current) => (current === confirmedId ? null : current));
       }, 1200);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "无法保存核查结果。");
+      if (isCurrentProduct()) setNotice(error instanceof Error ? error.message : "无法保存核查结果。");
     } finally {
       setLoading(false);
     }
@@ -73,6 +67,7 @@ export function buildResearchHandlers(deps: WorkflowDeps) {
     state.setBrowserOpen(true);
     try {
       const result = await api()!.research.resolveVehicleResource(product.id, activeTask.id);
+      if (!isCurrentProduct()) return;
       if (!result) {
         setNotice("VBK 未返回可匹配的用车资源组，请调整全程用车总成本或关键词后重试。");
         return;
@@ -80,11 +75,12 @@ export function buildResearchHandlers(deps: WorkflowDeps) {
       setNotice(`已匹配资源组：${result.resourceGroupName}（ID ${result.resourceGroupId}）。`);
       setVerificationNote("");
       setActiveTaskId(null);
-      void state.updateReadiness(product);
+      const readiness = await api()!.products.readiness(product.id);
+      if (isCurrentProduct()) setReadiness(readiness);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "用车资源组匹配失败，请在 VBK 手动核查。");
+      if (isCurrentProduct()) setNotice(error instanceof Error ? error.message : "无法匹配车辆或回读录入前检查结果。");
     } finally {
-      setResolvingVehicleTaskId(null);
+      if (isCurrentProduct()) setResolvingVehicleTaskId(null);
     }
   };
 
@@ -94,6 +90,7 @@ export function buildResearchHandlers(deps: WorkflowDeps) {
     setNotice(null);
     try {
       const result = await api()!.research.removePoiIssue(product.id, target);
+      if (!isCurrentProduct()) return;
       setProduct(result.product);
       setReadiness(result.readiness);
       setActiveTaskId(null);
@@ -103,7 +100,7 @@ export function buildResearchHandlers(deps: WorkflowDeps) {
         : "（当前行程已无该景点）";
       setNotice(`已删除「${name}」待处理项${removed}。`);
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "删除 POI 失败，请重试。");
+      if (isCurrentProduct()) setNotice(error instanceof Error ? error.message : "删除 POI 失败，请重试。");
       throw error;
     }
   };
@@ -116,11 +113,13 @@ export function buildResearchHandlers(deps: WorkflowDeps) {
     try {
       if (usesPlatformHotelRules(product.product) && product.automation?.phases.some(phase => phase.phase === "hotelResource" && phase.status === "failed")) {
         const result = await api()!.automation.refreshHotelDraftState(product.id);
+        if (!isCurrentProduct()) return;
         setProduct(result.product); setReadiness(result.readiness);
         setNotice("住宿规则草稿已回读确认，指定酒店为空。任务保持暂停，其余阶段尚未执行。");
         return;
       }
       const result = await api()!.research.refreshIssues(product.id);
+      if (!isCurrentProduct()) return;
       setProduct(result.product);
       state.setReadiness(result.readiness);
       setActiveTaskId(null);
@@ -131,9 +130,9 @@ export function buildResearchHandlers(deps: WorkflowDeps) {
       ].filter(Boolean);
       setNotice(changes.length > 0 ? `已刷新待处理事项，${changes.join("")}` : "已刷新待处理事项，暂无可自动清理项。");
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "刷新待处理事项失败。");
+      if (isCurrentProduct()) setNotice(error instanceof Error ? error.message : "刷新待处理事项失败。");
     } finally {
-      setRefreshingIssues(false);
+      if (isCurrentProduct()) setRefreshingIssues(false);
     }
   };
 

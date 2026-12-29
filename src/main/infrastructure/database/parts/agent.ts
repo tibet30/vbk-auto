@@ -1,16 +1,11 @@
+// 事务性保存 Agent 快照并同步产品执行状态。
 import type Database from "better-sqlite3";
 import type { AgentSnapshot } from "../../../../shared/contracts.js";
 import { sanitizeAgentSnapshot } from "../../../../shared/agent-snapshot-sanitize.js";
 import { hydrateAgentStages } from "../../../../shared/agent-stage-lifecycle.js";
 import { synchronizeProductExecution } from './product-execution-sync.js';
 
-export function getAgentSnapshot(db: Database.Database, localProductId: string): AgentSnapshot | undefined {
-  const row = db.prepare("SELECT snapshot_json FROM agent_snapshots WHERE local_product_id = ?").get(localProductId) as { snapshot_json: string } | undefined;
-  if (!row) return undefined;
-  const snapshot = JSON.parse(row.snapshot_json) as AgentSnapshot;
-  hydrateAgentStages(snapshot);
-  return snapshot;
-}
+export { getAgentSnapshot } from "./agent-snapshot-reader.js";
 
 export function saveAgentSnapshot(db: Database.Database, snapshot: AgentSnapshot): void {
   db.transaction(() => {

@@ -1,11 +1,11 @@
-import { AppView } from "./views/AppView";
-import { useAppModel } from "./app.main.model";
-import { AppAuthProvider, useAppAuthController, useAppAuth } from "./auth/AppAuthContext";
-import { workspaceSnapshots } from './state/workspace-snapshot-store';
-import { useEffect } from 'react';
+// 应用入口负责登录门禁与始终可用的更新外框。
+import { AppAuthProvider, useAppAuthController } from "./auth/AppAuthContext";
+import { deferView } from "./views/deferView";
 import { AppLoginPage } from "./auth/LoginPage";
 import { AppFrame } from "./views/shell/AppFrame";
 import { AppUpdateProvider } from "./update/AppUpdateContext";
+
+const AuthenticatedWorkspace = deferView(() => import("./AuthenticatedWorkspace").then(m => m.AuthenticatedWorkspace));
 
 export function App() {
   const auth = useAppAuthController();
@@ -23,14 +23,4 @@ export function App() {
       </AppFrame>
     </AppUpdateProvider>
   );
-}
-
-function AuthenticatedWorkspace() {
-  const { user } = useAppAuth();
-  workspaceSnapshots.changeOwner(user.id);
-  useEffect(() => {
-    workspaceSnapshots.changeOwner(user.id);
-    return () => workspaceSnapshots.clearOwner(user.id);
-  }, [user.id]);
-  return <AppView {...useAppModel()} />;
 }

@@ -1,3 +1,4 @@
+// 从运营需求提取规划必须保留的地点、行程顺序和服务约束。
 import { inferHotelTierFromUserText } from "../../shared/hotel-tiers.js";
 import type { DailyTransport } from "../../shared/product-form.js";
 import { isCountryNameAsCity } from "../../shared/destination-region.js";
@@ -217,6 +218,7 @@ function splitSpots(value: string): string[] {
 
 function looksLikePlaceName(item: string): boolean {
   if (item.length < 2 || item.length > 20) return false;
+  if (/^(?:费用)?[不未]?(?:包含|含)(?:首道门票|门票|景交车?|早餐)$/u.test(item)) return false;
   // 兜底：任何残留括号/换行都不是地名（「入 【」这类残片曾整块进入标题）。
   if (/[【】\[\]（）()\n\r]/.test(item)) return false;
   if (/^(?:出发地|客源地)$/u.test(item)) return false;

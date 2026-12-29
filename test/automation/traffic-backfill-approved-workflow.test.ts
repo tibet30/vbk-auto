@@ -1,3 +1,4 @@
+// 验证已确认母产品的交通补录与等价授权恢复。
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DraftAutomation } from "../../src/main/automation/automation.main/automation.main.class.js";
@@ -45,6 +46,7 @@ test("traffic retry accepts only an equivalent historical approval after a recov
   const phases: string[] = [];
   const mock: any = {
     db: { getProduct: () => product, getAgentSnapshot: () => ({
+      localProductId: product.id,
       run: { id: "recovery", status: "completed", intentVersion: "recovery-intent" },
       events: [
         { runId: "original", type: "approval", data: { approval: { id: "approved", status: "approved", generateTrafficChildren: true, scope,

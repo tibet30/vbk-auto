@@ -1,10 +1,4 @@
-/**
- * 运行服务：把「线程意图」推进成可暂停、可恢复、可核查的执行事实。
- *
- * 对外只有五种操作：开始、批准、拒绝、取消、恢复；以及只读快照。
- * 右侧工作面板的状态全部来自快照，界面不允许自己发明运行状态。
- */
-
+// 管理通用智能体的运行、审批、核查与恢复。
 import type {
   AgentActionReceipt,
   AgentApprovalRequest,
@@ -19,7 +13,7 @@ import { ActionExecutor } from "./action-executor.js";
 import { isPathInside, resolveScopedPath } from "./path-scope.js";
 import { advanceAgentRun, loadTranscript, saveTranscript, type AgentRunProvider } from "./run-loop.js";
 import type { AgentSkillRegistry } from "./skill-registry.js";
-import type { AgentActionTarget, AgentSkillContext } from "./types.js";
+import type { AgentSkillContext } from "./types.js";
 
 /** 面板回看的最近运行条数。 */
 const RECENT_RUN_LIMIT = 10;
@@ -41,12 +35,6 @@ export interface AgentRunAdvanceInput {
   provider: () => Promise<AgentRunProvider>;
   /** 任务级作用域：默认使用装配时的全量注册表。 */
   registry?: AgentSkillRegistry;
-}
-
-interface PendingAction {
-  run: AgentRun;
-  toolCall: AgentToolCallRecord;
-  target: AgentActionTarget;
 }
 
 function modelToolCallId(idempotencyKey: string, runId: string): string {
@@ -107,18 +95,35 @@ export class AgentRunService {
   }
 
   async approve(input: AgentRunAdvanceInput & { toolCallId: string; scope: AgentApprovalScope }): Promise<AgentRun> {
-    const pending = await this.loadPending(input.ownerUserId, input.threadId, input.toolCallId, input.workingDirectory);
+    const pending = this.loadPending(input.ownerUserId, input.threadId, input.toolCallId);
+    const { run, toolCall } = pending;
+    const route = this.scopeOf(input).findAction(toolCall.toolName);
+    if (!route || route.skill.id !== toolCall.skillId) throw new Error("审批工具已变化，请拒绝后重新发起。");
+    const context = this.context(input.ownerUserId, input.threadId, run.id, input.workingDirectory);
+    const target = await route.action.target(toolCall.arguments, context);
+    if (target.targetKey !== toolCall.targetKey || target.accountKey !== toolCall.accountKey
+      || target.risk !== toolCall.risk || route.action.kind !== toolCall.kind) {
+      throw new Error("审批目标或账号已变化，请拒绝后重新发起。");
+    }
+    const targetKey = await this.grantTarget(input.scope, target.targetKey, input.workingDirectory);
+    this.loadPending(input.ownerUserId, input.threadId, input.toolCallId);
     this.db.createAgentPermissionGrant(input.ownerUserId, {
       threadId: input.threadId,
       runId: pending.run.id,
       toolCallId: pending.toolCall.id,
       scope: input.scope,
-      action: pending.target.action,
-      targetKey: await this.grantTarget(input.scope, pending.target.targetKey, input.workingDirectory),
-      accountKey: pending.target.accountKey,
+      action: target.action, targetKey, accountKey: target.accountKey,
     });
-    await this.executePending(input, pending);
-    return this.advance(input, pending.run);
+    this.db.updateAgentRun(input.ownerUserId, run.id, { status: "running" });
+    const executed = await this.executor.execute({
+      ownerUserId: input.ownerUserId, threadId: input.threadId, runId: run.id,
+      action: route.action, args: toolCall.arguments, target, context, toolCall,
+    });
+    this.recordResult(input.ownerUserId, toolCall, executed.content);
+    if (executed.receipt.status === "uncertain") {
+      return this.db.updateAgentRun(input.ownerUserId, run.id, { status: "uncertain", error: executed.content });
+    }
+    return this.advance(input, run);
   }
 
   async reject(input: {
@@ -128,7 +133,7 @@ export class AgentRunService {
     reason?: string;
     workingDirectory?: string;
   }): Promise<AgentRun> {
-    const pending = await this.loadPending(input.ownerUserId, input.threadId, input.toolCallId, input.workingDirectory);
+    const pending = this.loadPending(input.ownerUserId, input.threadId, input.toolCallId);
     const reason = input.reason?.trim() || "运营拒绝该动作。";
     this.db.updateAgentToolCall(input.ownerUserId, pending.toolCall.id, { status: "denied", error: reason });
     const transcript = loadTranscript(this.db, input.ownerUserId, pending.run.id);
@@ -166,18 +171,20 @@ export class AgentRunService {
       toolCallId: toolCall.id,
       context: this.context(input.ownerUserId, input.threadId, toolCall.runId, input.workingDirectory),
     });
+    const evidence = outcome.receipt.detail ?? outcome.receipt.result;
     const conclusion = outcome.receipt.status === "succeeded"
-      ? `核查确认已落地：${outcome.receipt.result}`
-      : `核查确认未落地：${outcome.receipt.result}`;
+      ? `核查确认已落地：${evidence}` : `核查确认未落地：${evidence}`;
     this.db.addAgentThreadMessage(input.ownerUserId, input.threadId, "system", `不确定写入核查：${conclusion}`);
     const run = this.db.getAgentRun(input.ownerUserId, toolCall.runId);
     if (run?.status === "uncertain") {
+      this.recordResult(input.ownerUserId, toolCall, conclusion);
       this.db.updateAgentRun(input.ownerUserId, run.id, { status: "needs_attention", error: conclusion });
     }
     return { toolCall: this.db.getAgentToolCall(input.ownerUserId, toolCall.id)!, receipt: outcome.receipt };
   }
 
-  async cancel(input: { ownerUserId: number; threadId: string }): Promise<AgentRun | undefined> {    const run = this.db.findActiveAgentRun(input.ownerUserId, input.threadId);
+  async cancel(input: { ownerUserId: number; threadId: string }): Promise<AgentRun | undefined> {
+    const run = this.db.findActiveAgentRun(input.ownerUserId, input.threadId);
     if (!run) return undefined;
     for (const toolCall of this.db.listAgentToolCalls(input.ownerUserId, run.id)) {
       if (toolCall.status === "awaiting_approval") {
@@ -268,13 +275,7 @@ export class AgentRunService {
     return isPathInside(root.root, targetKey) ? root.root : targetKey;
   }
 
-  private async loadPending(
-    ownerUserId: number,
-    threadId: string,
-    toolCallId: string,
-    workingDirectory?: string,
-    registry?: AgentSkillRegistry,
-  ): Promise<PendingAction> {
+  private loadPending(ownerUserId: number, threadId: string, toolCallId: string) {
     const toolCall = this.db.getAgentToolCall(ownerUserId, toolCallId);
     if (!toolCall) throw new Error(`智能体工具调用不存在：${toolCallId}`);
     // 先判断动作本身，重复批准得到的是"已经处理过"而不是含糊的运行状态错误。
@@ -283,39 +284,18 @@ export class AgentRunService {
     if (!run) throw new Error("当前任务没有进行中的运行。");
     if (run.status !== "waiting_approval") throw new Error("当前运行不在待审批状态。");
     if (toolCall.runId !== run.id) throw new Error("该动作不属于当前运行。");
-    // 审批与核查按全量注册表解析：Skill 事后被停用也不能让已提出的动作失去归属。
-    const route = (registry ?? this.registry).findAction(toolCall.toolName)
-      ?? this.registry.findAction(toolCall.toolName);
-    if (!route) throw new Error(`工具未注册：${toolCall.toolName}`);
-    const context = this.context(ownerUserId, threadId, run.id, workingDirectory);
-    const target = await route.action.target(toolCall.arguments, context);
-    return { run, toolCall, target };
+    return { run, toolCall };
   }
 
-  private async executePending(
-    input: AgentRunAdvanceInput & { toolCallId: string },
-    pending: PendingAction,
-  ): Promise<void> {
-    const route = this.registry.findAction(pending.toolCall.toolName);
-    if (!route) throw new Error(`工具未注册：${pending.toolCall.toolName}`);
-    const context = this.context(input.ownerUserId, input.threadId, pending.run.id, input.workingDirectory);
-    const executed = await this.executor.execute({
-      ownerUserId: input.ownerUserId,
-      threadId: input.threadId,
-      runId: pending.run.id,
-      action: route.action,
-      args: pending.toolCall.arguments,
-      target: pending.target,
-      context,
-      toolCall: pending.toolCall,
-    });
-    const transcript = loadTranscript(this.db, input.ownerUserId, pending.run.id);
-    transcript.push({
-      role: "tool",
-      toolCallId: modelToolCallId(pending.toolCall.idempotencyKey, pending.run.id),
-      content: executed.content,
-    });
-    saveTranscript(this.db, input.ownerUserId, pending.run.id, transcript);
+  private recordResult(owner: number, call: AgentToolCallRecord, content: string) {
+    const transcript = loadTranscript(this.db, owner, call.runId);
+    const toolCallId = modelToolCallId(call.idempotencyKey, call.runId);
+    const last = transcript.at(-1);
+    if (last?.role === "tool" && last.toolCallId === toolCallId) last.content = content;
+    else if (last?.role === "assistant" && last.toolCalls?.some(item => item.id === toolCallId)) {
+      transcript.push({ role: "tool", toolCallId, content });
+    } else return;
+    saveTranscript(this.db, owner, call.runId, transcript);
   }
 
   private async advance(input: AgentRunAdvanceInput, run: AgentRun): Promise<AgentRun> {

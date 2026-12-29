@@ -6,7 +6,7 @@ import { aiProviderLabel, hasActiveAiKey } from "../../../../shared/contracts.js
 import { replacementDraftProductId } from "../../../../shared/product-replacement.js";
 import type { AppModel } from "../../app.main.model";
 import shared from "../shared.module.less";
-import { ProductBriefForm, ProductList, EmptyProductState } from "../../helpers";
+import { ProductBriefForm, ProductList, EmptyProductState } from "../../helpers/components";
 import styles from "./index.module.less";
 
 const StableProductBriefForm = memo(ProductBriefForm);

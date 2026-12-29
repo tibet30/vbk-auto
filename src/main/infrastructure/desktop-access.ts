@@ -1,14 +1,4 @@
-/**
- * 桌面端使用授权门禁：只放行 Tibet 后台白名单内的 VBK 登录账号。
- *
- * 口径（与产品约定一致）：
- *  - 全局放行：白名单不区分应用账号，认的就是当前 VBK 登录账号；
- *  - 离线即阻断：授权服务不可达时不沿用历史结论，只留一个很短的失败缓存；
- *  - 只拦写与 AI：产品列表、详情、只读查询保持可用。
- *
- * 判定结果缓存在内存里，不落盘：进程重启必须重新联网校验，否则「拔网线 +
- * 复用旧结论」就是一条绕过路径。
- */
+// 按当前 VBK 登录账号校验桌面写操作与 AI 权限，仅在内存中缓存白名单判定。
 
 import type { AppAuthStore } from "./app-auth-store.js";
 import {
@@ -98,6 +88,7 @@ export function createDesktopAccessGate(deps: DesktopAccessDeps): DesktopAccessG
   const now = deps.now ?? (() => Date.now());
 
   let accountKey: string | null = null;
+  let accountGeneration = 0;
   let snapshot: DesktopAccessSnapshot = UNKNOWN_SNAPSHOT;
   let expiresAt = 0;
   let inFlight: Promise<DesktopAccessSnapshot> | null = null;
@@ -137,12 +128,14 @@ export function createDesktopAccessGate(deps: DesktopAccessDeps): DesktopAccessG
     return null;
   };
 
-  const request = async (key: string): Promise<DesktopAccessSnapshot> => {
+  const request = async (key: string, generation: number): Promise<DesktopAccessSnapshot> => {
+    const publishIfCurrent = (next: DesktopAccessSnapshot, ttlMs: number) =>
+      generation === accountGeneration ? publish(next, ttlMs) : snapshot;
     const checkedAt = new Date(now()).toISOString();
     const session = deps.store.get();
     if (!session?.token) {
       // 不清本机登录态：登录失效由 tibet-auth 统一处理，这里只说明后果。
-      return publish(
+      return publishIfCurrent(
         blockedSnapshot("no_app_session", "应用登录状态已失效，请重新登录后再试。", key, checkedAt),
         OFFLINE_TTL_MS,
       );
@@ -157,7 +150,7 @@ export function createDesktopAccessGate(deps: DesktopAccessDeps): DesktopAccessG
         },
       );
     } catch {
-      return publish(
+      return publishIfCurrent(
         blockedSnapshot(
           "unverified_offline",
           "无法连接授权服务，写操作与 AI 已暂停；联网后请点「重新检查」。",
@@ -168,7 +161,7 @@ export function createDesktopAccessGate(deps: DesktopAccessDeps): DesktopAccessG
       );
     }
     if (response.status === 401 || response.status === 403) {
-      return publish(
+      return publishIfCurrent(
         blockedSnapshot("no_app_session", "应用登录状态已失效，请重新登录后再试。", key, checkedAt),
         OFFLINE_TTL_MS,
       );
@@ -185,7 +178,7 @@ export function createDesktopAccessGate(deps: DesktopAccessDeps): DesktopAccessG
         status: response.status,
         message: text(envelope?.message),
       });
-      return publish(
+      return publishIfCurrent(
         blockedSnapshot(
           "service_error",
           "授权服务返回了无法识别的数据，请稍后重试。",
@@ -196,7 +189,7 @@ export function createDesktopAccessGate(deps: DesktopAccessDeps): DesktopAccessG
       );
     }
     if (data.allowed === true) {
-      return publish(
+      return publishIfCurrent(
         { state: "allowed", reason: null, vbkAccountKey: key, message: "", checkedAt },
         ALLOWED_TTL_MS,
       );
@@ -205,7 +198,7 @@ export function createDesktopAccessGate(deps: DesktopAccessDeps): DesktopAccessG
     const reason = (KNOWN_REASONS as string[]).includes(rawReason)
       ? rawReason as DesktopAccessReason
       : "not_whitelisted";
-    return publish(
+    return publishIfCurrent(
       blockedSnapshot(reason, text(data.message) || "当前 VBK 账号未获授权。", key, checkedAt),
       DENIED_TTL_MS,
     );
@@ -216,11 +209,10 @@ export function createDesktopAccessGate(deps: DesktopAccessDeps): DesktopAccessG
       const normalized = typeof nextKey === "string" ? nextKey.trim() : nextKey;
       if (normalized === accountKey) return;
       accountKey = normalized;
-      snapshot = UNKNOWN_SNAPSHOT;
-      expiresAt = 0;
+      accountGeneration++;
       inFlight = null;
-      // 切换账号后立刻重查，避免沿用上一个账号的放行结论。
-      void gate.check().catch(() => undefined);
+      publish(UNKNOWN_SNAPSHOT, 0);
+      void gate.check().catch(error => logWarn("[desktop-access] account check failed", error));
     },
     currentAccountKey: () => accountKey,
     peek: () => snapshot,
@@ -234,11 +226,16 @@ export function createDesktopAccessGate(deps: DesktopAccessDeps): DesktopAccessG
       }
       if (inFlight) return inFlight;
       const key = accountKey as string;
-      inFlight = request(key).finally(() => { inFlight = null; });
+      const generation = accountGeneration;
+      inFlight = request(key, generation).finally(() => {
+        if (generation === accountGeneration) inFlight = null;
+      });
       return inFlight;
     },
     async assertAllowed(action) {
+      const generation = accountGeneration;
       const current = await gate.check();
+      if (generation !== accountGeneration) throw new Error(`无法${action}：VBK 账号已切换，请重试。`);
       if (current.state === "allowed") return;
       throw new Error(`无法${action}：${current.message}`);
     },

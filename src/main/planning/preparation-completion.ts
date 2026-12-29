@@ -1,4 +1,7 @@
+// 汇总当前持久化产品的准备缺项并决定是否可申请录入审批。
 import type { AgentSnapshot, ProductDetail, ProductReadiness } from "../../shared/contracts.js";
+import { hasActiveApproval } from "../../shared/agent-approval.js";
+import { savedTitleInclusionProblem } from "./itinerary-title-inclusions.js";
 import {
   PREPARATION_PROMPT_VERSION,
   type PreparationEvaluation,
@@ -115,9 +118,10 @@ function collectGaps(product: ProductDetail, readinessOptions?: ReadinessOptions
     ignoreInterruptedAutomationFailure: readinessOptions?.ignoreInterruptedAutomationFailure,
   });
   const structureError = itineraryStructureError(product.product);
-  const itineraryContractError = itineraryInputContractError(product, product.product.itinerary);
-  if (itineraryContractError) {
-    push({ code: "itinerary", label: "每日行程", detail: itineraryContractError, stage: "itinerary", node: "itineraryDraft" });
+  const itineraryError = itineraryInputContractError(product, product.product.itinerary)
+    ?? structureError ?? savedTitleInclusionProblem(product);
+  if (itineraryError) {
+    push({ code: "itinerary", label: "每日行程", detail: itineraryError, stage: "itinerary", node: "itineraryDraft" });
   }
   for (const issue of readiness.issues) {
     const classified = issue.label === "平台酒店规则" || /^itinerary\.\d+\.hotelCandidates(?:\.|$)/.test(issue.label)
@@ -134,15 +138,4 @@ function collectGaps(product: ProductDetail, readinessOptions?: ReadinessOptions
   }
   for (const gap of extraPreparationGaps(product.product, product)) push(gap);
   return gaps;
-}
-
-function hasActiveApproval(snapshot?: AgentSnapshot): boolean {
-  if (!snapshot) return false;
-  if (snapshot.pendingApproval?.status === "pending") return true;
-  const approved = snapshot.events
-    .filter((event) => event.type === "approval")
-    .map((event) => event.data?.approval as { status?: string; intentVersion?: string } | undefined)
-    .reverse()
-    .find((item) => item?.status === "approved");
-  return Boolean(approved && approved.intentVersion === snapshot.run?.intentVersion);
 }

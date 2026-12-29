@@ -1,6 +1,7 @@
+// 展示更新详情并提供下载与安装操作。
 import { ArrowRight, Check, ChevronRight, CircleAlert, Copy, Download, ExternalLink, FolderOpen, Info, LoaderCircle, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { copyText } from "../../helpers";
+import { copyText } from "../../helpers/constants";
 import { closeModalAboveVbk, showModalAboveVbk } from "../../helpers/vbk-modal-visibility";
 import { useAppUpdate } from "../../update/AppUpdateContext";
 import { dialogTitle, diagnosticText, formatCheckedAt, presentUpdate } from "../../update/update-presentation";

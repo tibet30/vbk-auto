@@ -1,3 +1,4 @@
+// 注册 VBK 浏览器、账号、资源与录入操作的主进程入口。
 import { generateProductCover } from "../operations/generate-product-cover.js";
 import { getVbkRequestPage } from "../infrastructure/vbk-request-page.js";
 import type {
@@ -139,6 +140,7 @@ export function registerBrowserAutomationIpc(context: MainIpcContext): void {
   };
   ipcMain.handle("automation:start", legacyAutomationBlocked);
   ipcMain.handle("automation:continueApproved", async (_event, localProductId: string) => {
+    await context.desktopAccess.assertAllowed("继续已确认的录入");
     await context.automation.executeApprovedWorkflow(localProductId);
     return context.db.getProduct(localProductId);
   });
@@ -225,7 +227,10 @@ export function registerBrowserAutomationIpc(context: MainIpcContext): void {
     return context.productWorkflows.runVbkPageExclusive(() => suggestPoi(context.browser, query));
   });
   // 产品封面：手动上传 + 携程图库候选查询。所有入口先做 trusted sender 校验。
-  ipcMain.handle("cover:generate", (_event, id: string) => generateProductCover(context, id));
+  ipcMain.handle("cover:generate", async (_event, id: string) => {
+    await context.desktopAccess.assertAllowed("生成 AI 产品封面");
+    return generateProductCover(context, id);
+  });
   ipcMain.handle("cover:uploadManual", (event, args) => uploadManualCover(event, args));
   ipcMain.handle("cover:read", (event, args) => readManualCover(event, args));
   ipcMain.handle("cover:listManualCovers", (event) => listManualCoverMetas(event));

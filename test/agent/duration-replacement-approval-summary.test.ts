@@ -1,8 +1,9 @@
+// 验证改天数时审批范围与旧草稿替换提示的一致性。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentCore } from "../../src/main/agent/core.js";
 import { normalizeAgentApprovalScope } from "../../src/main/agent/integration-guard.js";
-import { requiredAgentPhases } from "../../src/main/agent/integration-gates.js";
+import { agentProductVersion, requiredAgentPhases } from "../../src/main/agent/integration-gates.js";
 import { buildProductSnapshot } from "../../src/main/infrastructure/database/parts/product-draft.js";
 import { DURATION_REPLACEMENT_SCOPE, durationReplacementNotice, withDurationReplacementNotice } from "../../src/shared/duration-replacement.js";
 import type { AgentCoreDependencies } from "../../src/main/agent/types.js";
@@ -28,8 +29,8 @@ async function modelApproval(current: ProductDetail, summary: string) {
       // 模型按 read_product.requiredApprovalScope 原样提交阶段范围。
       arguments: { scope: requiredAgentPhases(current).map((phase) => `vbk.write_phase:${phase}`), summary } }] }) },
     tools: [],
-    accountFor: async () => ({ accountKey: "account", productVersion: "version" }),
-    productFingerprint: async () => "same-product",
+    accountFor: async () => ({ accountKey: "account", productVersion: agentProductVersion(current) }),
+    productFingerprint: async () => agentProductVersion(current),
     id: (() => { let index = 0; return () => `id-${++index}`; })(),
     now: () => new Date("2026-10-29T00:00:00.000Z"),
     normalizeApprovalScope: (_id, scope) => normalizeAgentApprovalScope(current, scope),

@@ -1,18 +1,4 @@
-/**
- * 产品 CRUD：
- *   - createProduct：本地用 buildProductSnapshot 生成初始 product，再 importProductSnapshot 落库。
- *   - importProductSnapshot：把 Tibet 远端 snapshot 写入本地 SQLite 行；
- *     journal（automation_runs）按 run id 合并而非删除；existing 情况下删 messages
- *     / research_tasks / planning_generation 后再 insert。
- *   - getProduct：读产品详情 + 关联 messages / research_tasks / automation run。
- *   - deleteProduct：事务化删除 products / 关联表；automating / running 中拒绝删除。
- *
- * Tibet is the authority for product and planning state. The SQLite row is a
- * compatibility cache for existing mutation/automation code, so a remote read
- * replaces those business fields. The local automation journal is merged by
- * run id below rather than being deleted with the business snapshot.
- */
-
+// 管理产品快照的创建、导入、回读和删除，按运行编号合并本地录入日志。
 import { withRouteRequirements } from '../../../../../shared/route-requirement-context.js';
 import type Database from "better-sqlite3";
 import type { ConversationMessage, CreateProductInput, ProductDetail, ResearchTask } from "../../../../../shared/contracts.js";
@@ -22,7 +8,7 @@ import { automationJournalImport, type StoredAutomationRun } from "../automation
 import { buildProductSnapshot } from "../product-draft.js";
 import { ensureProductExecutionTime, readProductExecutionTime } from "../../../../operations/product-execution-clock.js";
 import { now } from "../types.js";
-import { readLocalProductState } from "../local-product-state.js";
+import { readLocalProductState } from "../local-product-metadata.js";
 import { readProductArchitecture, writeProductArchitecture } from '../product-architecture-store.js';
 import { canonicalJson, splitProduct } from '../../../../../shared/product-storage-projection.js';
 import { approvedPlanVersion } from '../../../../application/product-approval-projection.js';

@@ -1,3 +1,5 @@
+// 校验普通交通故障可隔离，业务变更必须返回规划。
+import { ItineraryCopyReplanningError } from "../../src/main/automation/automation.main/itinerary-copy-safety.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runDraftPhaseWithRecovery } from "../../src/main/automation/automation.main/optional-traffic-phase.ts";
@@ -74,4 +76,14 @@ test("partial traffic handler return retains failure rather than claiming child 
   assert.equal((await runDraftPhaseWithRecovery(ctx)).status, "needs_user");
   assert.equal(automation.phases[1].status, "failed");
   assert.equal(automation.trafficLine!.children[0].verified, false);
+});
+
+test("交通子产品出现行程事实变化时，不能作为普通交通失败跳过", async () => {
+  const automation = run();
+  const ctx = context(automation);
+  const failure = new ItineraryCopyReplanningError("新增了午餐");
+  ctx.execute = async () => { throw failure; };
+  await assert.rejects(runDraftPhaseWithRecovery(ctx), error => error === failure);
+  assert.equal(automation.phases[2].status, "pending");
+  assert.equal(automation.recovery?.phases.trafficLine?.attempts.length, 1);
 });

@@ -1,8 +1,12 @@
+// 将母产品行程和交通节点写入子产品并校验回读。
 import { orderItineraryMeals } from "../itinerary-api/meal-order.js";
 import type { TrafficLineEndpointPlan, TrafficLineVariant } from "../../../../shared/contracts-traffic-line.js";
 import { calculateTourScoreStep, checkTourDailyStep, fetchTourDailyDetail, fetchTourInfoId, saveProductTourInfoStep, saveTourDailyDetailStep } from "../itinerary-api/steps.js";
 import { list, text, type JsonRecord, type TrafficLinePage } from "./client.js";
-import { applyRequiredPoiRiskPlans, mergeTrafficNodes, verifyTrafficNodes, currentTrafficLineTourInfoId, readTrafficNodesFromPage } from "./itinerary.js";
+import { applyRequiredPoiRiskPlans } from "./itinerary/risk-plans.js";
+import { mergeTrafficNodes, verifyTrafficNodes } from "./itinerary/traffic-merge.js";
+import { currentTrafficLineTourInfoId } from "./itinerary/current-id.js";
+import { readTrafficNodesFromPage } from "./itinerary/readback.js";
 import { rebaseOnParentDescriptions } from "./itinerary/parent-sync.js";
 import { runTrafficItineraryCopyRepair, type TrafficLineCopyRepair } from "./itinerary-copy-repair.js";
 

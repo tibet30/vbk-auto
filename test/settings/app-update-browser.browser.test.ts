@@ -1,3 +1,4 @@
+// 验证弹窗和主页面重载期间原生 VBK 子视图的可见性。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, writeFile, rm, readFile, mkdir } from "node:fs/promises";
@@ -26,6 +27,7 @@ test("页面弹窗遮挡真实原生 VBK 视图，更新、酒店和重生成确
     await writeFile(path.join(directory, "main.cjs"), `
       const {app,BrowserWindow,ipcMain,session}=require('electron');
       require(${JSON.stringify(require.resolve("tsx/cjs"))});
+      const {bindVbkVisibilityToRenderer}=require(${JSON.stringify(path.resolve("src/main/renderer-recovery.ts"))});
       const {VbkBrowserViewManager}=require(${JSON.stringify(path.resolve("src/main/infrastructure/vbk-browser-view-manager.ts"))});
       app.setPath('userData',${JSON.stringify(path.join(directory, "user-data"))});
       global.updateBrowserNativeReady=app.whenReady().then(async()=>{
@@ -33,6 +35,7 @@ test("页面弹窗遮挡真实原生 VBK 视图，更新、酒店和重生成确
         const blockExternal=(details,callback)=>callback({cancel:!details.url.startsWith('http://127.0.0.1:')&&!details.url.startsWith('ws://127.0.0.1:')&&!details.url.startsWith('data:')});
         session.defaultSession.webRequest.onBeforeRequest(blockExternal);
         const views=new VbkBrowserViewManager(win,undefined,async()=>{throw Error('No external page')},()=>{throw Error('No blank page navigation')});
+        bindVbkVisibilityToRenderer(win.webContents,views);
         const makeView=async(key)=>{
           const view=views.createView('isolated-update-'+key);
           view.webContents.session.webRequest.onBeforeRequest(blockExternal);
@@ -63,8 +66,10 @@ test("页面弹窗遮挡真实原生 VBK 视图，更新、酒店和重生成确
       });
       app.on('window-all-closed',()=>app.quit());
     `);
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
+    const env: Record<string, string> = {};
+    for (const [name, value] of Object.entries(process.env)) {
+      if (value !== undefined && name !== "ELECTRON_RUN_AS_NODE") env[name] = value;
+    }
     desktop = await electron.launch({ args: [path.join(directory, "main.cjs")], env });
     await desktop.evaluate(async () => { await (globalThis as any).updateBrowserNativeReady; });
     // 回归窗口必须保持隐藏：它渲染的是真实 App 外壳，一旦可见就会在开发机桌面
@@ -83,6 +88,7 @@ test("页面弹窗遮挡真实原生 VBK 视图，更新、酒店和重生成确
     const expectVisible = async (visible: boolean) => {
       await page.waitForFunction(async expected => {
         // IPC barrier：等待前面的可见性消息处理完毕。
+        if (!window.vbk) throw new Error("隔离窗口缺少 VBK preload 接口");
         await window.vbk.browser.currentUrl();
         return expected === Boolean(document.querySelector("dialog:modal"));
       }, !visible);
@@ -199,7 +205,10 @@ test("页面弹窗遮挡真实原生 VBK 视图，更新、酒店和重生成确
       await expectVisible(false);
       await dialog.getByRole("button", { name: "关闭更新说明" }).click();
       await dialog.waitFor({ state: "hidden" });
-      await page.evaluate(() => window.vbk.browser.currentUrl());
+      await page.evaluate(() => {
+        if (!window.vbk) throw new Error("隔离窗口缺少 VBK preload 接口");
+        return window.vbk.browser.currentUrl();
+      });
       assert.equal((await snapshot()).nativeVisible, false);
       await page.evaluate(() => {
         const fixture = (window as any).updateBrowserFixture;
@@ -207,6 +216,20 @@ test("页面弹窗遮挡真实原生 VBK 视图，更新、酒店和重生成确
       });
       await expectVisible(true);
     }
+    const afterNavigation = await desktop.evaluate(async () => {
+      const native = (globalThis as typeof globalThis & {
+        updateBrowserNative: {
+          win: import("electron").BrowserWindow;
+          views: import("../../src/main/infrastructure/vbk-browser-view-manager.js").VbkBrowserViewManager;
+          snapshot(): { visible: boolean; nativeVisible: boolean };
+        };
+      }).updateBrowserNative;
+      await native.win.loadURL("data:text/html,<main>Workspace unavailable</main>");
+      native.views.setOverlayOpen(false);
+      return native.snapshot();
+    });
+    assert.equal(afterNavigation.nativeVisible, false, "新页面未挂载工作台时，旧 VBK 视图不得遮挡恢复操作");
+    assert.equal(afterNavigation.visible, false);
     assert.deepEqual(errors, []);
   } finally {
     await desktop?.close();

@@ -1,15 +1,4 @@
-/**
- * 通用智能体运行与工具调用持久化。
- *
- * 与 `parts/agent-workspace.ts` 的分工：线程/消息保存用户意图，本文件保存
- * "一次执行实际做了什么"。任何写入都必须由 `parts/agent-runtime-approval.ts`
- * 里的收据表证明，模型输出不构成事实。
- *
- * 排序约定：运行、工具调用、授权与收据都是追加写的账本，一律按 `rowid` 取序
- * （插入序）；`created_at` 只用于展示，不作为排序依据——同一毫秒内写入会退化成
- * 随机主键排序，时钟回拨也会打乱历史顺序。
- */
-
+// 持久化通用智能体的运行、工具调用与中断恢复记录。
 import { randomUUID } from "node:crypto";
 import type Database from "better-sqlite3";
 import type {
@@ -20,6 +9,8 @@ import type {
   AgentToolCallRecord,
   AgentToolCallStatus,
 } from "../../../../shared/contracts-agent-runtime.js";
+import { saveAgentActionReceipt } from "./agent-runtime-approval.js";
+import { recoverRunStep } from "./agent-runtime-recovery.js";
 import { now } from "./types.js";
 
 /** transcript 只保存工具往返，属于主进程内部结构，不外泄到 renderer。 */
@@ -184,9 +175,12 @@ export function getAgentRunTranscript(
 ): AgentTranscriptEntry[] {
   const row = db.prepare("SELECT transcript_json FROM agent_runs WHERE owner_user_id=? AND id=?")
     .get(ownerUserId, runId) as { transcript_json: string } | undefined;
-  if (!row) return [];
+  return row ? parseTranscript(row.transcript_json) : [];
+}
+
+function parseTranscript(json: string): AgentTranscriptEntry[] {
   try {
-    const parsed: unknown = JSON.parse(row.transcript_json);
+    const parsed: unknown = JSON.parse(json);
     return Array.isArray(parsed) ? (parsed as AgentTranscriptEntry[]) : [];
   } catch {
     return [];
@@ -299,16 +293,46 @@ export function listAgentToolCallsByThread(
   ).all(ownerUserId, threadId, Math.max(1, limit)) as ToolCallRow[]).map(fromToolCallRow).reverse();
 }
 
-/** 应用重启时把中断在 `executing` 的动作转为 uncertain：结果未知，禁止直接重试。 */
+/** 执行中断先按原收据恢复，未取得确定结果的动作必须等待核查。 */
 export function markInterruptedAgentToolCallsUncertain(db: Database.Database, detail: string): number {
-  return db.prepare(
-    "UPDATE agent_tool_calls SET status='uncertain',error=?,updated_at=? WHERE status='executing'",
-  ).run(detail, now()).changes;
+  return db.transaction(() => {
+    const rows = db.prepare(`SELECT t.* FROM agent_tool_calls t WHERE t.status='executing'
+      OR (t.status='uncertain' AND EXISTS (
+        SELECT 1 FROM agent_action_receipts r
+        WHERE r.id=t.receipt_id AND r.tool_call_id=t.id AND r.idempotency_key=t.idempotency_key
+          AND r.owner_user_id=t.owner_user_id AND r.thread_id=t.thread_id AND r.run_id=t.run_id
+          AND r.status IN ('succeeded','failed')
+      ))`).all() as ToolCallRow[];
+    for (const row of rows) {
+      const call = fromToolCallRow(row);
+      const { receipt } = saveAgentActionReceipt(db, row.owner_user_id, {
+        threadId: call.threadId, runId: call.runId, toolCallId: call.id, action: call.toolName,
+        accountKey: call.accountKey ?? "", targetKey: call.targetKey ?? "",
+        idempotencyKey: call.idempotencyKey, status: "uncertain", result: detail,
+      });
+      updateAgentToolCall(db, row.owner_user_id, call.id, {
+        status: receipt.status, receiptId: receipt.id, error: receipt.status === "succeeded" ? null : receipt.detail ?? receipt.result,
+      });
+    }
+    return rows.length;
+  })();
 }
 
-/** 中断在 queued / running 的运行退回 needs_attention，等待运营继续或重开。 */
 export function recoverInterruptedAgentRuns(db: Database.Database, detail: string): number {
-  return db.prepare(
-    "UPDATE agent_runs SET status='needs_attention',error=?,updated_at=? WHERE status IN ('queued','running')",
-  ).run(detail, now()).changes;
+  return db.transaction(() => {
+    const placeholders = ACTIVE_RUN_STATUSES.map(() => "?").join(",");
+    const rows = db.prepare(`SELECT * FROM agent_runs WHERE status IN (${placeholders})`)
+      .all(...ACTIVE_RUN_STATUSES) as RunRow[];
+    let changed = 0;
+    for (const row of rows) {
+      const run = fromRunRow(row);
+      const calls = listAgentToolCalls(db, run.ownerUserId, run.id);
+      const recovery = recoverRunStep(db, run, calls, parseTranscript(row.transcript_json), detail);
+      if (!recovery) continue;
+      if (recovery.transcript) saveAgentRunTranscript(db, run.ownerUserId, run.id, recovery.transcript);
+      updateAgentRun(db, run.ownerUserId, run.id, recovery);
+      changed++;
+    }
+    return changed;
+  })();
 }

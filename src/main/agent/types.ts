@@ -1,3 +1,4 @@
+// 定义产品 Agent 的模型、工具、审批和运行依赖。
 import type {
   AgentApproval,
   AgentEvent,
@@ -72,6 +73,7 @@ export interface AgentSnapshotStore {
   saveAgentSnapshot(snapshot: AgentSnapshot): void;
 }
 export interface AgentCoreDependencies {
+  desktopAccess?: { assertAllowed(action: string): Promise<void> };
   /** Explicit development safe startup blocks only account-bound external actions. */
   externalAgentActionsEnabled?: boolean;
   /** Lets safe-startup recovery state a completed local-preparation fact truthfully. */

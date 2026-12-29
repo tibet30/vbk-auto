@@ -1,5 +1,7 @@
+// 验证规划期交通开关、端点证据和重试行为。
 import test from "node:test";
 import assert from "node:assert/strict";
+import { ReplayDataMissingError } from "../../src/main/infrastructure/replay-data-error.js";
 import { syncInitialTrafficLineAvailability } from "../../src/main/planning/traffic-line-availability.js";
 import type { OrchestratorRuntime } from "../../src/main/planning/types.js";
 import type { TrafficLineEndpointAvailability } from "../../src/main/automation/ctrip/traffic-line/endpoints.js";
@@ -194,6 +196,15 @@ test("首次接口判定保留已明确指定的端点，只为未指定端点�
     arrivalCity: "拉萨",
     availability: availability(["flightRoundTrip"], "拉萨", "日喀则"),
   });
+});
+
+test("缺少端点回放时保留完整错误链，不降级为待核验也不改写配置", async () => {
+  const missing = new ReplayDataMissingError("缺少站点回放");
+  const wrapped = new Error("端点核验失败", { cause: missing });
+  const fake = runtimeFor(wrapped);
+  await assert.rejects(syncInitialTrafficLineAvailability("p", fake.runtime),
+    (error: unknown) => error === wrapped);
+  assert.equal(fake.written(), undefined);
 });
 
 test("接口或 POI 城市未确认时保持默认关闭，不凭失败结果猜测大交通", async () => {

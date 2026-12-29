@@ -1,4 +1,6 @@
+// 按当前产品的进出城市核验大交通端点并消歧可用站点。
 import type { TrafficLineEndpointAvailability, TrafficLineEndpointPlan, TrafficLineStation, TrafficLineVariant } from "../../../../shared/contracts-traffic-line.js";
+import { isReplayDataMissing } from "../../../infrastructure/replay-data-error.js";
 import { searchAirports, searchTrainStations, type StationCandidate } from "../itinerary-api/station-search.js";
 import type { TrafficLinePage } from "./client.js";
 import { explicitTrafficLineCities } from "../../../../shared/traffic-line-user-endpoints.js";
@@ -110,6 +112,7 @@ export async function preflightTrafficLineEndpoints(
       else endpointPlan.train = endpoints;
       availableVariants.push(variant);
     } catch (error) {
+      if (isReplayDataMissing(error)) throw error;
       const reason = error instanceof Error ? error.message : String(error);
       // 「没有站点」才是跳过该交通方式的业务结论；会话、接口、候选歧义等
       // 不确定状态必须显式中断，不能伪装成目的地没有交通。
@@ -146,6 +149,7 @@ async function resolveVariantEndpointsWithRetry(args: {
       );
       return { arrival: toStation(arrival), departure: toStation(departure) };
     } catch (error) {
+      if (isReplayDataMissing(error)) throw error;
       lastError = error;
       const reason = error instanceof Error ? error.message : String(error);
       if (attempt >= RETRYABLE_ENDPOINT_RETRIES || !isRetryableTrafficEndpointFailure(reason)) throw error;

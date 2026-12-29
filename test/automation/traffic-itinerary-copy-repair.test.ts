@@ -1,3 +1,4 @@
+// 验证交通子产品的行程文案仅在写前修正，实体、含项和审核授权不变。
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -9,7 +10,7 @@ import {
 } from "../../src/main/automation/ctrip/traffic-line/itinerary-copy-repair.js";
 import { submitTrafficRouteReview } from "../../src/main/automation/ctrip/traffic-line/route-review.js";
 
-const KEYWORD = "国宾";
+const KEYWORD = "极致";
 const CHECK8_FAILURE = `校验子产品行程交通失败（Ack=Failure）：300019:保存第1天行程描述，提示非法关键词：${KEYWORD}，请修改后重新提交`;
 const CHECK3_FAILURE = `保存子产品行程交通失败（Ack=Failure）：300019:保存第1天行程描述，提示非法关键词：${KEYWORD}，请修改后重新提交`;
 const ROUTE_REVIEW_FAILURE = `线路匹配审核前行程校验失败（Ack=Failure）：300019:保存第1天行程描述，提示非法关键词：爱国主义教育，请修改后重新提交`;
@@ -19,11 +20,11 @@ function detail() {
     tourInfoId: 9100,
     tourDailyDescriptions: [
       {
-        dailyDescription: "第一天 · 国宾级景区建筑群",
-        subDesc: "含国宾接待标准说明",
+        dailyDescription: "成都-游览草堂(极致风光)【含门票】",
+        subDesc: "介绍极致风光",
         tourDailyInfos: [
           { activeType: { key: 14, name: "火车" }, title: "去程", tourDailyTrains: [{ trainNo: "C895" }] },
-          { activeType: { key: 3, name: "景点" }, description: "参观国宾级景区建筑群", warmTips: "请勿喧哗", tourDailyPois: [{ poi: { poiId: 1, poiName: "国宾风景区" } }] },
+          { activeType: { key: 3, name: "景点" }, description: "参观建筑群，欣赏极致风光", warmTips: "请勿喧哗", tourDailyPois: [{ poi: { poiId: 1, poiName: "极致风光公园" } }] },
         ],
       },
       { dailyDescription: "第二天", tourDailyInfos: [{ activeType: { key: 3, name: "景点" }, description: "自由活动" }] },
@@ -31,7 +32,7 @@ function detail() {
   };
 }
 
-function rewriter(strip = (value: string) => value.replaceAll(KEYWORD, "国家级")) {
+function rewriter(strip = (value: string) => value.replaceAll(KEYWORD, "")) {
   return async (request: { targets: Array<{ path: string; value: string }> }) => ({
     reply: "已改写",
     patch: request.targets.map((target) => ({ op: "replace" as const, path: target.path, value: strip(target.value) })),
@@ -54,7 +55,7 @@ test("只定位自由文案字段，不改景点与交通实体身份", () => {
     "/tourDailyDescriptions/0/subDesc",
     "/tourDailyDescriptions/0/tourDailyInfos/1/description",
   ]);
-  assert.deepEqual(findTrafficDetailCopyHits(detail(), ["国宾风景区"]), []);
+  assert.deepEqual(findTrafficDetailCopyHits(detail(), ["极致风光公园"]), []);
   assert.deepEqual(findTrafficDetailCopyHits(detail(), ["C895"]), []);
 });
 
@@ -63,9 +64,9 @@ test("只接受命中路径的 replace，并在整体校验后提交", () => {
   const paths = applyTrafficDetailCopyRewrite(value, {
     reply: "已改写",
     patch: [
-      { op: "replace", path: "/tourDailyDescriptions/0/dailyDescription", value: "第一天 · 国家级景区建筑群" },
-      { op: "replace", path: "/tourDailyDescriptions/0/subDesc", value: "含高规格接待说明" },
-      { op: "replace", path: "/tourDailyDescriptions/0/tourDailyInfos/1/description", value: "参观国家级景区建筑群" },
+      { op: "replace", path: "/tourDailyDescriptions/0/dailyDescription", value: "成都-游览草堂(风光)【含门票】" },
+      { op: "replace", path: "/tourDailyDescriptions/0/subDesc", value: "介绍风光" },
+      { op: "replace", path: "/tourDailyDescriptions/0/tourDailyInfos/1/description", value: "参观建筑群，欣赏风光" },
     ],
     questions: [], researchTasks: [],
   }, [KEYWORD]);
@@ -76,21 +77,21 @@ test("只接受命中路径的 replace，并在整体校验后提交", () => {
   ]);
   // POI 身份字段保留官方名称，只有自由文案被改写。
   assert.deepEqual(findTrafficDetailCopyHits(value, [KEYWORD]), []);
-  assert.equal(value.tourDailyDescriptions[0].tourDailyInfos[1].tourDailyPois[0].poi.poiName, "国宾风景区");
+  assert.equal(value.tourDailyDescriptions[0].tourDailyInfos[1].tourDailyPois[0].poi.poiName, "极致风光公园");
 
   assert.throws(() => applyTrafficDetailCopyRewrite(detail(), {
     reply: "越权", patch: [{ op: "replace", path: "/tourDailyDescriptions/1/tourDailyInfos/0/description", value: "顺带改写" }],
     questions: [], researchTasks: [],
   }, [KEYWORD]), /只能 replace 命中的文案字段/);
   assert.throws(() => applyTrafficDetailCopyRewrite(detail(), {
-    reply: "未改", patch: [{ op: "replace", path: "/tourDailyDescriptions/0/tourDailyInfos/1/description", value: "参观国宾级景区建筑群" }],
+    reply: "未改", patch: [{ op: "replace", path: "/tourDailyDescriptions/0/tourDailyInfos/1/description", value: "参观建筑群，欣赏极致风光" }],
     questions: [], researchTasks: [],
   }, [KEYWORD]), /未重写命中的子产品行程文案字段/);
   assert.throws(() => applyTrafficDetailCopyRewrite(detail(), {
     reply: "残留", patch: [
-      { op: "replace", path: "/tourDailyDescriptions/0/dailyDescription", value: "第一天 · 国家级景区建筑群" },
-      { op: "replace", path: "/tourDailyDescriptions/0/subDesc", value: "含高规格接待说明" },
-      { op: "replace", path: "/tourDailyDescriptions/0/tourDailyInfos/1/description", value: "参观国宾级景区" },
+      { op: "replace", path: "/tourDailyDescriptions/0/dailyDescription", value: "成都-游览草堂(风光)【含门票】" },
+      { op: "replace", path: "/tourDailyDescriptions/0/subDesc", value: "介绍风光" },
+      { op: "replace", path: "/tourDailyDescriptions/0/tourDailyInfos/1/description", value: "欣赏极致风景" },
     ],
     questions: [], researchTasks: [],
   }, [KEYWORD]), /仍包含平台非法关键词/);
@@ -141,7 +142,7 @@ test("命中词无法定位或超出预算时如实上抛", async () => {
   // 平台每轮点名一个仍存在于本地的词：修复一次后用尽预算，必须上抛原始错误。
   const twoHits = {
     tourDailyDescriptions: [
-      { dailyDescription: "第一天", tourDailyInfos: [{ activeType: { key: 3 }, description: `参观${KEYWORD}级景区建筑群` }] },
+      { dailyDescription: "第一天", tourDailyInfos: [{ activeType: { key: 3 }, description: `参观建筑群，欣赏${KEYWORD}风光` }] },
       { dailyDescription: "第二天", tourDailyInfos: [{ activeType: { key: 3 }, description: "爱国主义教育主题参访" }] },
     ],
   };
@@ -186,7 +187,7 @@ test("线路匹配审核前校验被关键词驳回时改写后重试同一授�
         if (path === "getTourDailyDetail.json") {
           return ok({ tourInfo: { tourInfoId: 9100, tourDailyDescriptions: [
             { orderDay: 1, dailyDescription: "第一天", tourDailyInfos: [
-              { activeType: { key: 3, name: "景点" }, description: `参观${KEYWORD}级景区建筑群` },
+              { activeType: { key: 3, name: "景点" }, description: `参观建筑群，欣赏${KEYWORD}风光` },
             ] },
           ] } });
         }

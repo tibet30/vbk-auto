@@ -1,13 +1,4 @@
-/**
- * 动作执行器：写锁、幂等执行、操作收据与不确定结果核查。
- *
- * 不变量：
- *  - 同一账号（`accountKey`）的写动作串行进入执行区，不同账号可并行；
- *  - 同一 `idempotencyKey` 永远只产生一张收据，重复提交返回既有事实；
- *  - 收据是唯一"实际发生了什么"的来源，执行失败也要留下负向收据；
- *  - 结果不确定时先回读核查，核查不了就停在 `uncertain`，禁止盲目重试。
- */
-
+// 串行执行同账号动作，持久化幂等收据并核查不确定写入。
 import { randomUUID } from "node:crypto";
 import type {
   AgentActionReceipt,
@@ -116,7 +107,7 @@ export class ActionExecutor {
 
       this.db.updateAgentToolCall(input.ownerUserId, input.toolCall.id, { status: "executing" });
       try {
-        const result = await input.action.execute(input.args, input.context);
+        const result = await input.action.execute(input.args, { ...input.context, target: input.target });
         return this.persist(input, {
           status: "succeeded",
           summary: result.summary,
@@ -135,9 +126,10 @@ export class ActionExecutor {
   /** 失败后先尝试回读核查，再决定收据是 fails 还是 uncertain。 */
   private async recover(input: ExecuteActionInput, error: unknown): Promise<ExecuteActionOutcome> {
     const message = error instanceof Error ? error.message : String(error);
-    if (input.action.reconcile) {
+    const dispatched = (error as { writeDispatched?: boolean } | undefined)?.writeDispatched !== false;
+    if (dispatched && input.action.reconcile) {
       try {
-        const check = await input.action.reconcile(input.args, input.context);
+        const check = await input.action.reconcile(input.args, { ...input.context, target: input.target });
         return this.persist(input, {
           status: check.landed ? "succeeded" : "failed",
           summary: check.landed ? "动作经回读核查确认已落地。" : `动作失败：${message}`,
@@ -150,7 +142,7 @@ export class ActionExecutor {
         // 核查本身失败时继续落到 uncertain，不允许猜成功。
       }
     }
-    if (error instanceof AgentUncertainActionError || input.action.reconcile) {
+    if (dispatched && (error instanceof AgentUncertainActionError || input.action.reconcile)) {
       return this.persist(input, {
         status: "uncertain",
         summary: "动作结果不确定，需核查后才能重试。",
@@ -226,7 +218,7 @@ export class ActionExecutor {
     }
     if (!route.action.reconcile) throw new Error("该工具不支持回读核查。");
 
-    const check = await route.action.reconcile(toolCall.arguments, input.context);
+    const check = await route.action.reconcile(toolCall.arguments, { ...input.context, target: receipt });
     const updated = this.db.markAgentActionReceiptReconciled(input.ownerUserId, receipt.id, {
       status: check.landed ? "succeeded" : "failed",
       detail: `核查：${check.detail}`,

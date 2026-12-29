@@ -1,3 +1,4 @@
+// 组装 VBK 基本信息保存请求，复用同一份期望值核验写后结果和只读恢复。
 import type { ContactCardSelection } from "../../../../shared/contracts.js";
 import { vbkSessionRequest, type VbkSessionRequestBrowser } from "../../../infrastructure/vbk-session-request.js";
 import { assertVbkAckSuccess } from "../../../infrastructure/vbk-response-error.js";
@@ -161,14 +162,14 @@ function desiredScenicRules(product: Json, city: Json, remote: Json): Json[] {
     }));
 }
 
-export async function ensureBasicInfoApi(
+export async function prepareBasicInfoApi(
   page: VbkSessionRequestBrowser,
   product: Json,
   productId: string,
   butler: ContactCardSelection,
   servicePhone: string,
   options: BasicInfoApiOptions = {},
-): Promise<BasicInfoApiResult> {
+) {
   const remote = await getProductBaseInfoApi(page, productId);
   const saveModel = await getProductBaseInfoSaveModel(page, productId, remote);
   const sourceBase = record(remote.baseInfo);
@@ -261,10 +262,6 @@ export async function ensureBasicInfoApi(
     resourceFields: saveModel.resourceFields ?? {},
     ...(saveModel.clause ? { clause: saveModel.clause } : {}),
   };
-  await post(page, "saveProductBaseInfo", saveBody, "VBK 基本信息保存");
-  const readback = await getProductBaseInfoApi(page, productId);
-  const savedBase = record(readback.baseInfo);
-  const savedBooking = record(readback.bookingControls ?? readback.bookingControl);
   const expected = {
     cityId: Number(city.cityId),
     productLineId: productLine ? Number(productLine.lineId) : null,
@@ -277,12 +274,22 @@ export async function ensureBasicInfoApi(
     emergencyContactId: Number(sourceBooking.vendorBookingEmergencyContactId),
     forChild,
   };
-  assertBasicInfoReadback(savedBase, savedBooking, expected, privateTour ? subtitle : undefined);
-  const savedScenicIds = new Set(list(readback.nameAreas).map((rule) => Number(rule.pOIScenicSpotID)));
-  if (scenicRules.some((rule) => !savedScenicIds.has(Number(rule.pOIScenicSpotID)))) {
-    throw new Error("VBK 国家景区保存后远端回读不一致");
-  }
-  return {
+  const verify = (readback: Json) => {
+    const savedBase = record(readback.baseInfo);
+    const savedBooking = record(readback.bookingControls ?? readback.bookingControl);
+    assertBasicInfoReadback(savedBase, savedBooking, expected, privateTour ? subtitle : undefined);
+    const savedScenicIds = new Set(list(readback.nameAreas).map((rule) => Number(rule.pOIScenicSpotID)));
+    if (scenicRules.some((rule) => !savedScenicIds.has(Number(rule.pOIScenicSpotID)))) {
+      throw new Error("VBK 国家景区保存后远端回读不一致");
+    }
+  };
+  const save = async () => {
+    await post(page, "saveProductBaseInfo", saveBody, "VBK 基本信息保存");
+    const saved = await getProductBaseInfoApi(page, productId);
+    verify(saved);
+    return saved;
+  };
+  const result: BasicInfoApiResult = {
     savedWith: "basic-info-api",
     productId,
     cityId: expected.cityId,
@@ -293,4 +300,11 @@ export async function ensureBasicInfoApi(
     productLineSkipReason,
     localTravelAgency,
   };
+  return { remote, save, verify, result, mainName, subtitle };
+}
+
+export async function ensureBasicInfoApi(...args: Parameters<typeof prepareBasicInfoApi>): Promise<BasicInfoApiResult> {
+  const prepared = await prepareBasicInfoApi(...args);
+  await prepared.save();
+  return prepared.result;
 }

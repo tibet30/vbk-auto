@@ -1,3 +1,4 @@
+// 识别本地规划指令和由录入退回的待处理方案。
 import type { AgentSnapshot } from "../../shared/contracts.js";
 
 export const PRODUCT_PREPARATION_INSTRUCTION =
@@ -10,8 +11,9 @@ export function isPreparationRun(snapshot: AgentSnapshot): boolean {
   // itinerary merely because this run began as preparation months earlier.
   if (latest && /^仅进行只读恢复[:：]/u.test(latest.content)
     && latest.content.includes("read_vbk_creation_recovery")) return false;
-  return snapshot.events.some((event) => event.runId === snapshot.run?.id && event.type === "user"
-    && isPreparationInstruction(event.content));
+  return snapshot.events.some((event) => event.runId === snapshot.run?.id
+    && ((event.type === "user" && isPreparationInstruction(event.content))
+      || (event.type === "status" && event.data?.returnedToPlanning === true)));
 }
 
 export function isPreparationInstruction(content: string): boolean {

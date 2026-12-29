@@ -1,3 +1,4 @@
+// 维护桌面账号会话和登录状态。
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import type {
   AppAuthAccountsSnapshot,
@@ -5,7 +6,7 @@ import type {
   AppAuthStatus,
   AppAuthUser,
 } from "../../../shared/contracts-auth";
-import { api } from "../helpers";
+import { api } from "../helpers/constants";
 
 export type AppAuthPhase = "checking" | "authenticated" | "unauthenticated" | "unavailable";
 

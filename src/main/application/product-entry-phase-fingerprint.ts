@@ -1,3 +1,5 @@
+// 为各录入阶段计算输入指纹并与持久化检查点比对。
+import { productSchema } from "../automation/schema/schema.js";
 import { createHash } from "node:crypto";
 import type { AutomationRun, ProductDetail } from "../../shared/contracts.js";
 import { stripItinerarySpotIds } from "../../shared/itinerary-spot-identity.js";
@@ -51,6 +53,24 @@ function operations(product: Json): Json {
   return value;
 }
 
+function itineraryOperations(product: Json) {
+  const ops = record(product.operations);
+  const availability = record(record(ops.trafficLine).availability);
+  const plan = record(availability.endpointPlan);
+  const station = (value: unknown) => {
+    const { code, name } = record(value);
+    return { code, name };
+  };
+  const pair = (value: unknown) => {
+    const { arrival, departure } = record(value);
+    return arrival && departure ? { arrival: station(arrival), departure: station(departure) } : undefined;
+  };
+  return {
+    transport: ops.transport, mealsIncluded: ops.mealsIncluded === true, pickupCity: ops.pickupCity,
+    arrivalCity: plan.arrivalCity, departureCity: plan.departureCity, flight: pair(plan.flight), train: pair(plan.train),
+  };
+}
+
 function itinerarySpotIdentity(product: Json): unknown[] {
   return itinerary(product).map((value) => {
     const day = record(value);
@@ -96,7 +116,7 @@ export function entryPhaseInput(product: Json, phase: string): unknown {
     case "presentation":
       return { presentation: copy, productForm: sale.productForm, keySpots: itinerarySpotIdentity(product) };
     case "itinerary":
-      return { basicInfo: basic, sales: sale, itinerary: trip };
+      return { basicInfo: basic, sales: sale, itinerary: trip, operations: itineraryOperations(product) };
     case "package":
       return { basicInfo: basic, sales: sale, itineraryDays: trip.length,
         presentation: { recommendation: copy.recommendation }, commercial: { packageName: money.packageName } };
@@ -132,9 +152,24 @@ export function stampCompletedEntryPhase(run: AutomationRun, product: Json, phas
   if (phase === "itinerary" && Number.isInteger(days) && days > 0) run.enteredItineraryDays = days;
 }
 
+export function completedEntryPhaseCheck(product: ProductDetail) {
+  const completed = new Map(product.automation?.phases
+    .filter(row => row.status === "completed").map(row => [row.phase, row.inputFingerprint]));
+  let parsed: Json | null | undefined;
+  return (phase: string): boolean | undefined => {
+    if (!completed.has(phase)) return false;
+    const fingerprint = completed.get(phase);
+    if (!fingerprint) return undefined;
+    if (fingerprint === entryPhaseInputFingerprint(product.product, phase)) return true;
+    // 录入使用 schema 解析结果，独立回读使用持久化原文，两条路径均可产生检查点。
+    if (parsed === undefined) {
+      const result = productSchema.safeParse(product.product);
+      parsed = result.success ? result.data : null;
+    }
+    return parsed !== null && fingerprint === entryPhaseInputFingerprint(parsed, phase);
+  };
+}
+
 export function completedEntryPhaseIsCurrent(product: ProductDetail, phase: string): boolean | undefined {
-  const row = product.automation?.phases.find((item) => item.phase === phase && item.status === "completed");
-  if (!row) return false;
-  if (!row.inputFingerprint) return undefined;
-  return row.inputFingerprint === entryPhaseInputFingerprint(product.product, phase);
+  return completedEntryPhaseCheck(product)(phase);
 }

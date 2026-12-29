@@ -67,6 +67,7 @@ export function registerRemoteProductIpc(context: MainIpcContext): void {
   });
   ipcMain.handle("workflowTasks:resume", async (_event, id: string, mode: "from_error" | "from_start") => {
     if (!context.resumeProductTask) throw new Error("后台任务服务尚未就绪，请重启应用后重试。");
+    await context.desktopAccess.assertAllowed("重新执行后台任务");
     return context.resumeProductTask(id, mode);
   });
   ipcMain.handle("products:create", async (_event, input: CreateProductInput) => {

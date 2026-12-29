@@ -1,15 +1,5 @@
-/**
- * processTarget：单交通子产品的完整流水线（站点规划 / 关系 / 图文 / 资源
- * / 行程 / 条款 / 激活）。把 ensureTrafficLineApi 内的 target 单步逻辑
- * 拆出，主函数只剩「过滤 / 调度 / 整组聚合回读」。
- *
- * 文件抽出来的目的：
- *   - 主函数不再是 200+ 行巨型流程，便于阅读；
- *   - 子流程能被 readback.test.ts / 单元测试单测；
- *   - 失败时返回 `{ skipped: ... }` 而不是抛错，方便外层以子产品维度跳过
- *     继续推进其它子产品。
- */
-
+// 执行单个交通子产品各阶段，普通失败记入跳过原因，方案变更立即中止整组。
+import { ItineraryCopyReplanningError } from "../../../automation.main/itinerary-copy-safety.js";
 import {
   ensureTrafficLineRelationship,
 } from "../relationships.js";
@@ -248,6 +238,7 @@ export async function processTrafficLineTarget(
       snapshot: () => progress,
     } };
   } catch (error) {
+    if (error instanceof ItineraryCopyReplanningError) throw error;
     const detail = error instanceof Error ? error.message : String(error);
     const reason = durationSync
       ? durationSyncFailureReason(detail, durationSync.compared ? durationSync.sync.childDays : undefined,

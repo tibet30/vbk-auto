@@ -1,3 +1,4 @@
+// 按天验证行程结构与无景点日的例外条件。
 import { dayMayHaveNoSpots } from "../../shared/itinerary-content.js";
 import { readProductForm } from "../../shared/product-form.js";
 import { validateModuleValue } from "./schemas.js";
@@ -30,7 +31,6 @@ export function itineraryStructureError(product: Record<string, unknown>): strin
     if (!Array.isArray(spots) || spots.length === 0) {
       const problem = emptyDayProblem(day, label, productForm);
       if (problem) return problem;
-      continue;
     }
     const schema = validateModuleValue("itinerary", [itineraryInputProjection(day)]);
     if (!schema.ok) return `${label}结构无效：${schema.reason}`;

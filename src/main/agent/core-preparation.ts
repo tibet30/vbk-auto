@@ -1,3 +1,5 @@
+// 按当前准备门禁选择生成、查询或人工决策步骤。
+import { hasActiveApproval } from "../../shared/agent-approval.js";
 import type { AgentQuestion, AgentSnapshot } from "../../shared/contracts.js";
 import type { AgentCoreDependencies } from "./types.js";
 import { isPreparationRun } from "./preparation-run.js";
@@ -141,16 +143,6 @@ function deterministicAttemptFailed(
   const result = events.find((event) => event.type === "tool_result" && event.data?.toolCallId === toolCallId);
   if (!result) return true;
   return Boolean(result.data?.error || result.data?.executionRejected);
-}
-
-function hasActiveApproval(snapshot: AgentSnapshot): boolean {
-  if (snapshot.pendingApproval?.status === "pending") return true;
-  const approved = snapshot.events
-    .filter((event) => event.runId === snapshot.run?.id && event.type === "approval")
-    .map((event) => event.data?.approval as { status?: string; intentVersion?: string } | undefined)
-    .reverse()
-    .find((approval) => approval?.status === "approved");
-  return Boolean(approved && approved.intentVersion === snapshot.run?.intentVersion);
 }
 
 /**

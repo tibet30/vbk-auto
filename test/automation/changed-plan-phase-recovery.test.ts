@@ -1,3 +1,4 @@
+// 对照已回读阶段的输入验证方案变化后的恢复位置。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildProductSnapshot } from "../../src/main/infrastructure/database/parts/product-draft.js";
@@ -90,4 +91,26 @@ test("a fresh approval after an older plan fingerprint marks legacy checkpoints 
 
 test("unknown entry phases fail closed instead of receiving a tolerant whole-product fingerprint", () => {
   assert.throws(() => entryPhaseInput(completedProduct().product, "presentaton"), /未知的 VBK 录入阶段：presentaton/);
+});
+
+test("方案修改后任务展示与录入恢复对历史阶段证据的判断一致", async () => {
+  const { productExecutionView } = await import("../../src/main/application/product-execution-service.js");
+  const product = completedProduct();
+  assert.equal(productExecutionView(product).mother, "verified");
+  (product.product.itinerary[0] as Record<string, unknown>).description = "新的线路";
+  assert.deepEqual(approvedWorkflowPlan(product), { kind: "run", retryFrom: "itinerary" });
+  assert.equal(productExecutionView(product).mother, "pending");
+  assert.equal(productExecutionView(product).nextAction, "resume");
+});
+
+test("以录入 schema 生成的阶段回执与持久化方案等价，避免重复写入", async () => {
+  const { productExecutionView } = await import("../../src/main/application/product-execution-service.js");
+  const product = completedProduct();
+  const parsed = parseProduct(product.product);
+  for (const phase of draftPhasesFor(parsed)) stampCompletedEntryPhase(product.automation!, parsed, phase);
+  assert.deepEqual(approvedWorkflowPlan(product), { kind: "complete" });
+  assert.equal(productExecutionView(product).mother, "verified");
+  (product.product.itinerary[0] as Record<string, unknown>).description = "新行程内容";
+  assert.deepEqual(approvedWorkflowPlan(product), { kind: "run", retryFrom: "itinerary" });
+  assert.equal(productExecutionView(product).mother, "pending");
 });

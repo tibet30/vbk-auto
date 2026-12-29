@@ -1,5 +1,7 @@
+// 验证交通端点的候选、消歧与失败处理。
 import test from "node:test";
 import assert from "node:assert/strict";
+import { ReplayDataMissingError } from "../../src/main/infrastructure/replay-data-error.js";
 
 import {
   preflightTrafficLineEndpoints,
@@ -91,6 +93,21 @@ test("多个机场必须由站点消歧器选中真实唯一候选", async () =>
   );
   assert.equal(endpoints.flight.arrival.code, "XIY");
   assert.equal(calls.length, 2);
+});
+
+test("站点固定回放缺失不能重试或当作部分端点不可用", async () => {
+  const missing = new ReplayDataMissingError("缺少资源查询回放：suggestTrainStation");
+  const wrapped = new Error("请求超时，稍后重试", { cause: missing });
+  let calls = 0;
+  const page = {
+    nativeOnly: true,
+    evaluate: async () => { throw new Error("不应调用浏览器"); },
+    vbkSessionFetch: async () => { calls++; throw wrapped; },
+  };
+  await assert.rejects(preflightTrafficLineEndpoints(page, [], new Date(), undefined,
+    { basicInfo: { destinationCity: "日喀则" } }, ["trainRoundTrip"],
+    { allowPartialAvailabilityOnUncertain: true }), (error: unknown) => error === wrapped);
+  assert.equal(calls, 1);
 });
 
 test("交通端点消歧的可重入失败最多重试两次", async () => {

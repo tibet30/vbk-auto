@@ -1,3 +1,4 @@
+// 根据当前 Agent 和持久化的录入回执协调产品任务状态。
 import type { AgentSnapshot, ProductDetail, ProductWorkflowTask } from '../../shared/contracts.js';
 import type { ProductExecutionView } from '../../shared/contracts-product-architecture.js';
 import { approvalForRun } from '../agent/integration-gates.js';
@@ -84,9 +85,14 @@ export class ProductExecutionService {
     const view = productExecutionView(product, snapshot, task);
     let patch = snapshot?.run ? agentWorkflowPatch(snapshot, product) : {};
     const pending = hasPendingTraffic(product, snapshot);
+    const activePlanning = snapshot?.run?.status === 'running' && !approvalForRun(snapshot)
+      && (snapshot.run.intentVersion || task.stage !== 'automation' && !pending);
     if (snapshot?.uncertainWrite) {
       patch = { ...patch, status: 'needs_attention', progress: Math.min(task.progress, 99),
         message: '平台写入结果不明，请先核查回读', error: snapshot.uncertainWrite.message, completedAt: undefined };
+    } else if (activePlanning || (snapshot?.run && ['queued', 'waiting_approval', 'waiting_input'].includes(snapshot.run.status))
+      || (product.status === 'planning' && snapshot?.run?.status === 'paused')) {
+      patch = { ...patch, completedAt: undefined };
     } else if (view.mother === 'verified' && !pending) {
       patch = { ...patch, status: 'succeeded', stage: 'completed', progress: 100,
         message: trafficSummaryMessage(product, snapshot), error: undefined,

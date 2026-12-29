@@ -1,3 +1,4 @@
+// 验证持久化行程、POI 任务和封面的审批前门禁。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildProductSnapshot } from "../../src/main/infrastructure/database/parts/product-draft.js";
@@ -51,6 +52,38 @@ function completeDraft(): ProductDetail {
   product.researchTasks = [];
   return product;
 }
+
+test("保存后的标题超过 70 字时阻塞审批，修正后可重新发起", () => {
+  const product = completeDraft();
+  const day = product.product.itinerary![0]!;
+  const prefix = "【出发地-成都】";
+  day.title = prefix + "宽".repeat(71 - prefix.length);
+  const blocked = evaluatePreparationCompletion(product);
+  assert.equal(blocked.ready, false);
+  assert.equal(blocked.currentNode, "itineraryDraft");
+  assert.ok(!blocked.allowedActions.includes("request_approval"));
+  assert.match(blocked.blockingReasons.join(""), /第 1 天.*70/u);
+  day.title = day.title.slice(0, 70);
+  assert.equal(evaluatePreparationCompletion(product).ready, true);
+});
+
+test("审批只认当天最新原文的含项，保留无逐日原文的历史标题", () => {
+  const product = completeDraft();
+  const day = product.product.itinerary![0]!;
+  day.title = "【出发地-成都】成都-宽窄巷子【含门票】";
+  const blocked = evaluatePreparationCompletion(product);
+  assert.equal(blocked.ready, false);
+  assert.equal(blocked.currentNode, "itineraryDraft");
+  assert.match(blocked.blockingReasons.join(""), /第 1 天.*含项/u);
+  assert.ok(!blocked.allowedActions.includes("request_approval"));
+  product.product.basicInfo!.userIdea = "D1 去宽窄巷子，含门票。D2 去武侯祠，包车";
+  assert.equal(evaluatePreparationCompletion(product).ready, true);
+  product.messages = [{ id: "u2", role: "user", content: "D1 去宽窄巷子，费用不包含门票", createdAt: "2026-10-10T00:00:00Z" }];
+  assert.match(evaluatePreparationCompletion(product).blockingReasons.join(""), /第 1 天.*含项/u);
+  product.messages = [];
+  product.product.basicInfo!.userIdea = "成都两日私家团";
+  assert.equal(evaluatePreparationCompletion(product).ready, true);
+});
 
 test("未完成的 POI 研究任务会阻塞批准", () => {
   const product = completeDraft();

@@ -1,25 +1,13 @@
-/**
- * VbkDatabase 工作流任务 + Agent snapshot + planning state 部分：
- *   - createWorkflowTask / completeWorkflowTaskForProduct /
- *     completeSavedProductWorkflowTasks /
- *     reconcileSupersededWorkflowTasks / getWorkflowTask /
- *     latestWorkflowTaskForProduct / listWorkflowTasks /
- *     abandonWorkflowTask / updateWorkflowTask /
- *     recoverOrphanWorkflowTasks
- *   - getAgentSnapshot / saveAgentSnapshot
- *   - loadPlanningState / savePlanningState / deletePlanningState /
- *     recoverOrphanPlanningStates
- *
- * 实现策略：方法集合对象；database.ts 用 Object.assign 合并到 VbkDatabase。
- */
-
+// 接入工作流任务、规划状态和 Agent 快照的持久化操作。
 import type {
   AgentSnapshot,
+  AutomationRun,
   PlanningGenerationState,
   ProductSummary,
   ProductWorkflowTask,
 } from "../../../../shared/contracts.js";
 import type Database from "better-sqlite3";
+import { writeAutomationWithProductStatus } from "../parts/products/automation.js";
 import { getAgentSnapshot, saveAgentSnapshot } from "../parts/agent.js";
 import { deletePlanningState, loadPlanningState, recoverOrphanPlanningStates, savePlanningState } from "../parts/planning-state.js";
 import {
@@ -62,6 +50,13 @@ export const agentMethods = {
   // agent_snapshots
   // ─────────────────────────────────────────────────────────────────────
   getAgentSnapshot(this: { db: Database.Database }, localProductId: string): AgentSnapshot | undefined { return getAgentSnapshot(this.db, localProductId); },
+  returnAutomationToPlanning(this: { db: Database.Database; saveAgentSnapshot: (snapshot: AgentSnapshot) => void },
+    snapshot: AgentSnapshot, run: AutomationRun): void {
+    this.db.transaction(() => {
+      writeAutomationWithProductStatus(this.db, snapshot.localProductId, run, "planning");
+      this.saveAgentSnapshot(snapshot);
+    })();
+  },
   saveAgentSnapshot(this: { db: Database.Database; executionClock: { setEnabled: (localProductId: string, enabled: boolean, source: string) => void } }, snapshot: AgentSnapshot): void {
     saveAgentSnapshot(this.db, snapshot);
     this.executionClock.setEnabled(snapshot.localProductId, snapshot.run?.status === "running", "agent");

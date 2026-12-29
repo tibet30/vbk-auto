@@ -1,13 +1,4 @@
-/**
- * 通用智能体运行时内部契约。
- *
- * 设计要点：
- *  - Skill 只声明「受 Schema 约束的动作」，不暴露任意代码执行能力；
- *  - 每个动作必须能解析出精确的 `AgentActionTarget`（动作名、绝对目标、账号、风险），
- *    权限策略只依据这个结构判定，不读模型自然语言；
- *  - 写动作必须提供 `preview`，审批卡展示的目标与实际执行目标来自同一次解析。
- */
-
+// 定义通用智能体动作、执行上下文和回读契约。
 import type { AgentActionKind, AgentActionRisk, AgentArtifact } from "../../shared/contracts-agent-runtime.js";
 import type { AgentToolDefinition } from "../agent/types.js";
 
@@ -47,6 +38,7 @@ export interface AgentSkillContext {
   ownerUserId: number;
   threadId: string;
   runId: string;
+  target?: Pick<AgentActionTarget, "targetKey" | "accountKey">;
   /** 任务级授权目录；未选择的会话不允许任何文件动作。 */
   workingDirectory?: string;
 }

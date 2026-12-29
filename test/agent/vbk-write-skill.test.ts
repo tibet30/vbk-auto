@@ -1,3 +1,4 @@
+// 验证通用智能体的 VBK 写入审批、执行和核查契约。
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
@@ -15,9 +16,11 @@ import {
 import type { AgentModel, AgentModelInput, AgentModelResult } from "../../src/main/agent/types.js";
 
 const OWNER = 1001;
-const context: AgentSkillContext = { ownerUserId: OWNER, threadId: "t-1", runId: "r-1" };
+const target = { targetKey: "vbk:product:80664603:approved", accountKey: "vbk_671205" };
+const context: AgentSkillContext = { ownerUserId: OWNER, threadId: "t-1", runId: "r-1", target };
+const before = "写入前 VBK 标题：写入前的标题（日喀则）";
 const info: VbkProductBasicInfo = {
-  title: "日喀则2天1晚私家团",
+  supplierProductName: "日喀则2天1晚私家团",
   meetingCity: "日喀则",
   days: 2,
   nights: 1,
@@ -26,12 +29,11 @@ const info: VbkProductBasicInfo = {
 };
 
 function port(overrides: Partial<VbkWritePort> & { gateResult?: VbkWriteGateResult } = {}): VbkWritePort {
-  const gateResult = overrides.gateResult ?? { allowed: true, accountKey: "vbk_671205", vbkProductId: "80664603", confirmationId: "approval-1" };
+  const gateResult = overrides.gateResult ?? { allowed: true as const, ...target, info, vbkProductId: "80664603", confirmationId: "approval-1" };
   return {
     gate: async () => gateResult,
-    describeBasicInfo: async () => info,
-    writeBasicInfo: async () => ({ result: "已保存" }),
-    readBasicInfo: async () => ({ title: info.title, meetingCity: info.meetingCity }),
+    writeBasicInfo: async () => ({ result: "已保存", before }),
+    verifyBasicInfo: async () => "已回读核实当前方案",
     ...overrides,
   };
 }
@@ -49,9 +51,9 @@ test("产品门禁未通过时拒绝写入，并说明缺什么", async () => {
 test("门禁通过时写入目标带上真实后台账号与 VBK 产品 id", async () => {
   const skill = createVbkWriteSkill(port());
   const target = await skill.actions[0].target({ productId: "local-1" }, context);
-  assert.equal(target.targetKey, "vbk:product:80664603");
+  assert.equal(target.targetKey, "vbk:product:80664603:approved");
   assert.equal(target.accountKey, "vbk_671205", "写入必须串行到真实后台账号，而不是技能名");
-  assert.equal(target.kind, undefined);
+  assert.equal(target.risk, "high");
 });
 
 test("审批卡预览展示将写入的基本信息与确认凭据", async () => {
@@ -59,49 +61,36 @@ test("审批卡预览展示将写入的基本信息与确认凭据", async () =>
   const preview = await skill.actions[0].preview!({ productId: "local-1" }, context);
   assert.match(preview.summary, /VBK 产品 id 80664603/u);
   assert.match(preview.summary, /确认凭据 approval-1/u);
-  assert.match(preview.diff ?? "", /标题：日喀则2天1晚私家团/u);
+  assert.match(preview.diff ?? "", /供应商产品名：日喀则2天1晚私家团/u);
   assert.match(preview.diff ?? "", /400 电话：400-820-6666/u);
   assert.match(preview.diff ?? "", /管家联系人：王管家/u);
 });
 
 test("执行前记录前置状态：收据 before 写的是写入前 VBK 的值", async () => {
-  const calls: string[] = [];
   const skill = createVbkWriteSkill(port({
-    readBasicInfo: async () => {
-      calls.push("read");
-      return calls.length === 1 ? { title: "写入前的标题", meetingCity: "日喀则" } : { title: info.title };
-    },
-    writeBasicInfo: async () => {
-      calls.push("write");
-      return { result: "已保存" };
+    writeBasicInfo: async (id, actual) => {
+      assert.equal(id, "local-1");
+      assert.deepEqual(actual, target);
+      return { before, result: "已保存" };
     },
   }));
   const result = await skill.actions[0].execute({ productId: "local-1" }, context);
-  assert.equal(result.before, "写入前 VBK 标题：写入前的标题（日喀则）");
-  assert.deepEqual(calls, ["read", "write"], "必须先回读前置状态，再写入");
+  assert.equal(result.before, before);
 });
 
-test("前置状态读不到时如实记录，不阻断写入", async () => {
-  const skill = createVbkWriteSkill(port({
-    readBasicInfo: async () => { throw new Error("VBK 暂不可读"); },
-  }));
-  const result = await skill.actions[0].execute({ productId: "local-1" }, context);
-  assert.equal(result.before, "写入前 VBK 未读到当前标题");
+test("无绑定或预览目标变化时拒绝执行", async () => {
+  const action = createVbkWriteSkill(port()).actions[0];
+  await assert.rejects(action.execute({ productId: "local-1" }, { ...context, target: undefined }), /缺少审批目标/);
+  await assert.rejects(action.preview!({ productId: "local-1" }, { ...context, target: { ...target, targetKey: "other" } }), /已变化/);
 });
 
-test("回读一致才算落地，不一致时如实报不一致", async () => {
+test("核查仅采信端口完整回读，证据不足时不声称已经落地", async () => {
   const matched = createVbkWriteSkill(port());
   const ok = await matched.actions[0].reconcile!({ productId: "local-1" }, context);
   assert.equal(ok.landed, true);
-  assert.match(ok.detail, /回读标题一致/u);
-
-  const drifted = createVbkWriteSkill(port({ readBasicInfo: async () => ({ title: "别的标题" }) }));
-  const bad = await drifted.actions[0].reconcile!({ productId: "local-1" }, context);
-  assert.equal(bad.landed, false);
-  assert.match(bad.detail, /回读不一致/u);
-
-  const missing = createVbkWriteSkill(port({ readBasicInfo: async () => ({}) }));
-  assert.equal((await missing.actions[0].reconcile!({ productId: "local-1" }, context)).landed, false);
+  assert.match(ok.detail, /已回读核实/u);
+  const missing = createVbkWriteSkill(port({ verifyBasicInfo: async () => { throw new Error("缺少电话回读"); } }));
+  await assert.rejects(missing.actions[0].reconcile!({ productId: "local-1" }, context), /缺少电话回读/);
 });
 
 class ScriptedModel implements AgentModel {
@@ -124,7 +113,7 @@ test("真实写入必须停在审批点，批准后才调用一次", async () =>
     vbkWrite: port({
       writeBasicInfo: async () => {
         writes += 1;
-        return { result: "已保存" };
+        return { result: "已保存", before };
       },
     }),
   });

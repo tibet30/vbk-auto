@@ -1,3 +1,4 @@
+// 验证运营逐日原文及后续更正对规划约束的影响。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildProductSnapshot } from "../../src/main/infrastructure/database/parts/product-draft.js";
@@ -49,6 +50,15 @@ function itinerary(day1: string, day2: string) {
     { day: 2, spots: [{ name: day2 }] },
   ];
 }
+
+test("逗号分开的服务含项不当景点，含字开头的景点与相邻点位仍须保留", () => {
+  const product = draft("D1 去宽窄巷子，含门票，含光门，包含景交车。D2 武侯祠，费用不包含门票，杜甫草堂");
+  assert.deepEqual(lockedOf(product).itineraryOrder, [
+    { day: 1, spots: ["宽窄巷子", "含光门"] },
+    { day: 2, spots: ["武侯祠", "杜甫草堂"] },
+  ]);
+  assert.match(itineraryInputContractError(product, itinerary("宽窄巷子", "武侯祠")) ?? "", /含光门/u);
+});
 
 test("无纠正时首次明确行程、交通和住宿必须原样锁定", () => {
   const product = draft();

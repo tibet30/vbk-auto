@@ -1,23 +1,15 @@
-/**
- * 子产品资源段"正式回读"工具：
- *   - readTrafficLineSegmentReadback：getSegments → productSegments，verifySegmentBoundaries
- *     + verifyValidatedDepartureCityReadback；
- *   - publishedSegmentReadbackIsComplete：用于 publishSegmentModule 超时兼容——草稿已消耗
- *     且正式资源边界完整 + 出发城市读回完整。
- *
- * 设计要点：
- *   - 已激活子产品的 getSegments 可同时返回编辑草稿和已发布资源段。最终回读
- *     只以 productSegments 的完整性为准；草稿并存不表示正式资源不存在。
- */
-
+// 读取并校验子产品正式资源段与出发城市，排除并存的编辑草稿。
 import type { TrafficLineEndpointPlan, TrafficLineVariant } from "../../../../../shared/contracts-traffic-line.js";
 import { departureCityReadbackIsComplete, verifyValidatedDepartureCityReadback } from "../segment-departure-cities.js";
 import type { JsonRecord, TrafficLinePage } from "../client.js";
-import { list, record } from "../client.js";
-import { getSegments } from "./draft.js";
+import { list, record, postTrafficLineSoa } from "../client.js";
 import { segmentsFromPayload, verifySegmentBoundaries } from "./boundaries.js";
 
 type City = JsonRecord;
+
+export async function getSegments(page: TrafficLinePage, productId: string): Promise<JsonRecord> {
+  return postTrafficLineSoa(page, "15638", "getSegments", { productId }, "读取子产品资源段");
+}
 
 export async function readTrafficLineSegmentReadback(
   page: TrafficLinePage,

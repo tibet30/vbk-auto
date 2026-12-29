@@ -1,4 +1,5 @@
-import { PLATFORM_HOTEL_DESCRIPTION } from "./platform-hotel-rules.js";
+// 规范平台自动匹配酒店的展示文案并清理旧酒店描述。
+export const PLATFORM_HOTEL_DESCRIPTION = "使用携程平台酒店，自动匹配三钻、四钻、五钻酒店";
 type Json = Record<string, any>;
 // 钻级区间/列表必须整体折叠成一句，否则「三钻至五钻」「三钻、四钻、五钻」会被逐词
 // 替换成「平台自动匹配酒店至平台自动匹配酒店」，产出病句。

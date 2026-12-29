@@ -1,25 +1,15 @@
+// 保存产品本地状态、读取所属产品列表并管理诊断队列。
 import type Database from "better-sqlite3";
 import type { ProductDetail, ProductSummary } from "../../../../shared/contracts.js";
 import type { ProductTelemetryReport } from "../../../../shared/product-usage-report.js";
-import { getProduct, importProductSnapshot } from "./products.js";
+import { getProduct, importProductSnapshot } from "./products/import.js";
 
-export interface LocalProductState {
-  ownerUserId: number;
-  revision: number;
-  planning?: ProductDetail["planning"];
-  aiUsage?: ProductDetail["aiUsage"];
-  vbkAccount?: string;
-}
+import { readLocalProductState } from "./local-product-metadata.js";
+export { readLocalProductState, type LocalProductState } from "./local-product-metadata.js";
 
 export interface OwnedLocalProductSummary extends Pick<ProductSummary, "id" | "name" | "status" | "productId" | "updatedAt"> {
   revision: number;
   vbkAccount?: string;
-}
-
-export function readLocalProductState(db: Database.Database, id: string): LocalProductState | undefined {
-  const row = db.prepare("SELECT owner_user_id,revision,payload_json FROM local_product_state WHERE local_product_id=?")
-    .get(id) as { owner_user_id: number; revision: number; payload_json: string } | undefined;
-  return row ? { ...JSON.parse(row.payload_json), ownerUserId: row.owner_user_id, revision: row.revision } : undefined;
 }
 
 export function saveLocalProductState(db: Database.Database, snapshot: ProductDetail, ownerUserId: number, revision: number): ProductDetail {

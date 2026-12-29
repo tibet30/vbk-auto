@@ -1,4 +1,6 @@
+// 验证审批指纹、历史迁移与产品写入门禁。
 import assert from 'node:assert/strict';
+import { legacyProductVersion } from '../../src/main/application/product-approval-projection.js';
 import test from 'node:test';
 import { buildProductSnapshot } from '../../src/main/infrastructure/database/parts/product-draft.js';
 import { agentProductVersion, agentCompletionGate, buildAgentApproval, recoverEquivalentApproval } from '../../src/main/agent/integration-gates.js';
@@ -65,8 +67,9 @@ test('recovery-only messages migrate an older equivalent approval without a seco
     day:1,title:'成都住宿',description:'入住当地酒店',hotel:'当地4钻酒店',hotelDescription:'候选五家',spots:[],
     hotelCandidates:[{hotelId:101,hotelName:'成都酒店',diamond:4,score:4.8,distanceKm:1,cityName:'成都',anchorName:'景点',anchorCityId:28}],
   }];
-  const approvedProduct=structuredClone(p.product);
-  approval.productVersion='legacy-version';
+  const approvedProduct={...structuredClone(p.product),diagnostics:{tag:'历史诊断'}};
+  approval.productVersion=legacyProductVersion({product:approvedProduct});
+  assert.notEqual(approval.productVersion,agentProductVersion(p));
   snapshot.events.unshift({id:'read',runId:'r',type:'tool_result',content:JSON.stringify({id:p.id,product:approvedProduct}),createdAt:'before'});
   snapshot.run!.intentVersion='recovery-intent';
   snapshot.events.push({id:'user',runId:'r',type:'user',content:'从报错处继续执行',createdAt:'after'});

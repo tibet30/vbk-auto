@@ -1,3 +1,4 @@
+// 验证预检保持只读并且只认本轮审核回执。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildFillMap } from "../../src/main/automation/automation.main/automation.main.run-one/fill-map.ts";
@@ -63,4 +64,15 @@ test("生产 fillMap 的 preflight 在审核推进边界保持只读", async () 
   assert.equal(result.menus.fullyUnlocked, false);
   assert.ok(requests.some(endpoint => endpoint.endsWith("/getSubMenu.json")));
   assert.equal(requests.some(endpoint => /save|create|submit|upload/i.test(endpoint)), false);
+});
+
+test("生产预检不能使用同产品上一次审批的行程审核回执", async () => {
+  const ctx = { agentControlled: true, db: {
+    getAgentSnapshot: () => ({ run: { id: "current", status: "running" }, events: [] }),
+    getItineraryReviewUnlockState: () => ({ status: "verified", productId, agentRunId: "old", approvalId: "old",
+      receipt: { verified: true, productId, tourInfoId: "stale" } }),
+  } };
+  const fills = buildFillMap({ ctx: ctx as never, localProductId: "local", productId, productData: product as never,
+    page: {} as never, run: {} as never, log: () => {}, persist: () => {} });
+  await assert.rejects(fills.preflight!(), /需要本次独立授权/u);
 });

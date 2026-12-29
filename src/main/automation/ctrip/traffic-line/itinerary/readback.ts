@@ -1,13 +1,6 @@
-/**
- * traffic-line/itinerary.ts（readback 子模块）：
- *   readTrafficNodesFromPage：从子产品行程页（TourDays）拉首末日 traffic 节点；
- *   isTrafficNode：activeType.key 与 expectedKey 一致，或通过 name 兜底（航班 / 火车）；
- *   isCompleteTrafficNode：在 isTrafficNode 基础上进一步要求包含 flight / train 卡片。
- */
-
+// 回读交通子产品首末日节点并检查卡片完整性。
 import { getVbkInitialState, list, record, text, type JsonRecord, type TrafficLinePage } from "../client.js";
-import { expectedTrafficKey } from "./traffic-merge.js";
-import { hasFlightCard, hasTrainCard, hasNamedCode } from "./predicates.js";
+import { expectedTrafficKey, hasFlightCard, hasTrainCard, hasNamedCode } from "./predicates.js";
 import type { TrafficLineVariant } from "../../../../../shared/contracts-traffic-line.js";
 
 /**

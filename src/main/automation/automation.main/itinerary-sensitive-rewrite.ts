@@ -1,13 +1,5 @@
-/**
- * 行程文案自动恢复：平台以非法关键词驳回行程文案（草稿保存或审核校验）时，
- * 只重写命中的行程可见文案字段，再重跑保存 / 审核步骤。
- *
- * 约束：
- *  - 只接受命中路径的 RFC6902 replace；
- *  - 只校验命中的天标题 / 天描述 / 景点描述 / 活动标题与详情 / 餐食描述是否去掉了命中词；
- *  - 不允许修改行程天数、景点、酒店、餐食结构、POI 身份或排序（路径模型见
- *    itinerary-copy-paths.ts）。
- */
+// 草稿校验驳回后只允许替换命中文案，全部通过事实核对后才重新保存。
+import { copyWriteMayHaveOccurred, ItineraryCopyReplanningError, ITINERARY_COPY_CONSTRAINT, itineraryCopyGuard } from "./itinerary-copy-safety.js";
 import { extractSensitiveWords } from "../../../shared/sensitive-words.js";
 import type { AiResponse, ProductSummary } from "../../../shared/contracts.js";
 import type { ItineraryCopyRewriter, ItineraryCopyRewriteRequest } from "../../../shared/itinerary-copy-rewrite.js";
@@ -30,7 +22,7 @@ export { extractSensitiveWords };
 
 function itineraryFromResponse(response: AiResponse): NonNullable<AiResponse["patch"]> {
   if (!response.patch?.length) {
-    throw new Error("AI 未返回可用于敏感词恢复的行程 patch。具体内容：/itinerary。");
+    throw new ItineraryCopyReplanningError("AI 未返回可用于敏感词恢复的行程 patch。具体内容：/itinerary。");
   }
   return response.patch;
 }
@@ -42,14 +34,15 @@ export function applySensitiveItineraryRewrite(
 ): void {
   const paths = findSensitiveItineraryPaths(product, sensitiveWords);
   if (!paths.length) {
-    throw new Error(`平台返回非法关键词“${sensitiveWords.join("、")}”，但未能在当前行程文案中定位命中字段。`);
+    throw new ItineraryCopyReplanningError(`平台返回非法关键词“${sensitiveWords.join("、")}”，但未能在当前行程文案中定位命中字段。`);
   }
   const allowed = new Set(paths);
-  const itineraryPatch = itineraryFromResponse(response).filter((operation) => /^\/itinerary(?:\/|$)/.test(operation.path));
-  if (!itineraryPatch.length || itineraryPatch.some((operation) => operation.op !== "replace"
+  const itineraryPatch = itineraryFromResponse(response);
+  if (new Set(itineraryPatch.map(op => op.path)).size !== itineraryPatch.length || itineraryPatch.some((operation) => operation.op !== "replace"
     || !allowed.has(operation.path as ItineraryCopyPath) || typeof operation.value !== "string")) {
-    throw new Error("AI 行程敏感词恢复只能 replace 命中的行程文案字段。");
+    throw new ItineraryCopyReplanningError("AI 行程敏感词恢复只能 replace 命中的行程文案字段。");
   }
+  const validate = itineraryCopyGuard(product, sensitiveWords);
   const next = structuredClone(product);
   for (const operation of itineraryPatch) writeItineraryCopy(next, operation.path, operation.value as string);
 
@@ -57,19 +50,20 @@ export function applySensitiveItineraryRewrite(
     const before = readItineraryCopy(product, path);
     const nextValue = readItineraryCopy(next, path);
     if (typeof nextValue !== "string" || !nextValue.trim()) {
-      throw new Error(`AI 重写后行程文案为空：${path}`);
+      throw new ItineraryCopyReplanningError(`AI 重写后行程文案为空：${path}`);
     }
     if (nextValue.trim() === String(before ?? "")) {
-      throw new Error(`AI 未重写命中的行程文案字段：${path}`);
+      throw new ItineraryCopyReplanningError(`AI 未重写命中的行程文案字段：${path}`);
     }
     const remaining = sensitiveWords.find((word) => word && nextValue.includes(word));
     if (remaining) {
-      throw new Error(`AI 重写后仍包含平台非法关键词：${remaining}`);
+      throw new ItineraryCopyReplanningError(`AI 重写后仍包含平台非法关键词：${remaining}`);
     }
     const policyHit = findVbkCopyBadCase(nextValue, path);
     if (policyHit) {
-      throw new Error(`AI 重写后仍命中文案黑名单：${policyHit.term}`);
+      throw new ItineraryCopyReplanningError(`AI 重写后仍命中文案黑名单：${policyHit.term}`);
     }
+    validate(path, String(before), nextValue);
   }
 
   Object.assign(product, next);
@@ -91,6 +85,7 @@ function rewritePrompt(words: readonly string[], paths: readonly ItineraryCopyPa
     `仅重写命中的行程文案字段：${paths.join("、")}。`,
     "保持行程天数、景点、酒店、餐食、服务时间与卡片顺序不变，不得再次出现上述词语。",
     buildVbkCopyPolicyPrompt(),
+    ITINERARY_COPY_CONSTRAINT,
     `只返回对上述路径的 RFC6902 replace；例如 {"op":"replace","path":"${paths[0]}","value":"不含非法词的新文案"}。不得返回完整 itinerary 或任何其他路径。`,
   ].join("\n");
 }
@@ -108,15 +103,16 @@ export async function fillItineraryWithSensitiveRewrite(args: {
     try {
       return await args.executeItinerary();
     } catch (error) {
-      const rewriter = args.ctx.itineraryCopyRewriter;
-      if (!rewriter) throw error;
-      if (rewriteAttempt >= maxAiRewrites) throw error;
-
-      const sensitiveWords = extractSensitiveWords(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      if (copyWriteMayHaveOccurred(error) || !/^VBK 行程草稿校验\(saveType=2\)失败（Ack=Failure）/u.test(message)) throw error;
+      const sensitiveWords = extractSensitiveWords(message);
       if (!sensitiveWords.length) throw error;
 
       const affectedPaths = findSensitiveItineraryPaths(args.product, sensitiveWords);
-      if (!affectedPaths.length) throw error;
+      const rewriter = args.ctx.itineraryCopyRewriter;
+      if (!affectedPaths.length || !rewriter || rewriteAttempt >= maxAiRewrites) {
+        throw new ItineraryCopyReplanningError(message);
+      }
       const pathIndexPreview = affectedPaths.slice(0, 2).join("、");
       args.log(
         `VBK 行程校验拦截到非法关键词“${sensitiveWords.join("、")}”，正在调用 AI 重写行程文案${rewriteAttempt + 1}/${maxAiRewrites}（${pathIndexPreview}）`,

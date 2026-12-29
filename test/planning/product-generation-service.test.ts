@@ -1,3 +1,4 @@
+// 验证生成、保存、资源核验与生产模块回读。
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildProductSnapshot } from "../../src/main/infrastructure/database/parts/product-draft.js";
@@ -282,6 +283,17 @@ test("规划模型的合格天标题不调用 AI 重写", async () => {
   await setup.generation.generate(setup.detail.id, "itinerary");
   assert.ok(!events.includes("titles"));
   assert.equal(setup.detail.product.itinerary![0]!.title, "宽窄巷子");
+});
+
+test("未触发 AI 重写时也要规范分隔符并去掉原文不支持的含项", async () => {
+  const events: string[] = [];
+  const output = itineraryOutput();
+  (output.modules[0]!.value as Array<Record<string, unknown>>)[0]!.title = "成都—宽窄巷子（漫步）【含门票】";
+  const setup = service({ events, output, titles: async () => [] });
+  setup.detail.product.basicInfo!.userIdea = "D1：宽窄巷子";
+  await setup.generation.generate(setup.detail.id, "itinerary");
+  assert.ok(!events.includes("titles"));
+  assert.equal(setup.detail.product.itinerary![0]!.title, "成都-宽窄巷子(漫步)");
 });
 
 test("规划模型的超长天标题交给 AI 重写，AI 不合格时用兜底标题而不是截断", async () => {

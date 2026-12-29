@@ -1,3 +1,4 @@
+// 验证录入排队中的互斥、取消、撤销和写入待核查。
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { AgentApproval, AgentSnapshot } from "../../src/shared/contracts.js";
@@ -28,7 +29,8 @@ test("授权的第二个产品等待前一个录入完成，随后自动执行�
 });
 
 test("排队期间暂停、放弃或替换授权时，不写平台、不误报完成，并释放队列", async () => {
-  for (const current of [snapshot("paused"), snapshot("abandoned"), snapshot("running", "new-approval")]) {
+  for (const current of [snapshot("paused"), snapshot("abandoned"), snapshot("running", "new-approval"),
+    { ...snapshot(), uncertainWrite: { toolCallId: "prior", message: "待核查", createdAt: "now" } }]) {
     const coordinator = new ProductWorkflowCoordinator(); const first = blocker(coordinator); await first.started;
     let state = snapshot(); const events: string[] = [];
     const job = runQueuedApprovedWorkflow({ id: "second", approval, coordinator, snapshot: () => state,

@@ -92,6 +92,14 @@ test("兜底标题按新骨架连接，不在字符中间截断，也不丢整�
   assert.equal(fallbackDayTitle({ day: 5, title: "甲".repeat(40), names: [], budget: 30 }), "第5天行程安排");
 });
 
+test("首个景点本身超长时换用完整短名，途经节点装不下时拒绝截断", () => {
+  const longName = "超长博物馆全称".repeat(12);
+  const input = { day: 1, title: longName, names: [longName, "宽窄巷子"], budget: 12 };
+  assert.equal(fallbackDayTitle(input), "宽窄巷子");
+  assert.equal(fallbackDayTitle({ ...input, routeNodes: ["拉萨", "日喀则"] }), "拉萨-日喀则");
+  assert.throws(() => fallbackDayTitle({ ...input, routeNodes: [longName] }), /第 1 天.*途经.*超过/u);
+});
+
 test("途经城市须保持独立路线节点，超长兜底也保留节点", async () => {
   const routeProduct = { basicInfo: { meetingCity: "延吉" } };
   const day = { day: 2, title: "延吉-长白山", spots: [{ name: "长白山" }] };
@@ -201,4 +209,16 @@ test("当天没有声明含项，模型不能添加门票或把不含改成含",
       generate: async () => [{ day: 2, title: "二道白河-长白山北坡-住二道白河【含雪岭门票】" }] });
     assert.equal(result[0]!.title, day.title);
   }
+});
+
+test("确定性标题只保留当天原文明确包含的服务，不把景点属性或否定项升为含项", () => {
+  const title = "延吉-雪岭徒步";
+  const day = { ...privateItinerary[0]!, title: title + "【含门票】" };
+  for (const source of ["雪岭徒步【配讲解】", "雪岭徒步，含早餐但不含门票", "雪岭徒步，费用不包含门票"]) {
+    const draft = { basicInfo: { userIdea: "D1 " + source + "\nD2 含门票" } };
+    assert.equal(ensureDayTitleFits(draft, day).title, title);
+    assert.equal(ensureDayTitleFits(draft, { ...day, title: title + "【配讲解】" }).title, title);
+  }
+  const draft = { basicInfo: { userIdea: "D1 雪岭徒步，含门票" } };
+  assert.equal(ensureDayTitleFits(draft, day).title, day.title);
 });

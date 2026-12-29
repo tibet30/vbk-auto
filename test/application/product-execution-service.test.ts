@@ -1,3 +1,4 @@
+// 验证产品任务、当前审批和母子产品回读的状态投影。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { productExecutionView, ProductExecutionService } from '../../src/main/application/product-execution-service.js';
@@ -95,4 +96,20 @@ test('an abandoned Agent cannot be projected as succeeded by late verified mothe
     updateWorkflowTask: (_id, patch) => { task = { ...task, ...patch } as never; return task; } });
   assert.equal(service.reconcile(value.id)!.status, 'abandoned');
   assert.equal(service.read(value.id).nextAction, 'none');
+});
+
+test('已完成历史草稿不得覆盖当前规划与审批等待状态', () => {
+  for (const status of ['waiting_approval', 'waiting_input', 'running'] as const) {
+    const value = product();
+    const snapshot = { localProductId: value.id, events: [], run: { id: 'current', status, createdAt: 'b', updatedAt: 'b' },
+      ...(status === 'waiting_approval' ? { pendingApproval: { id: 'pending', status: 'pending' } } : {}) } as never;
+    let task = { id: 'task', localProductId: value.id, status: 'running', progress: 20 } as never;
+    const service = new ProductExecutionService({ getProduct: () => value, getAgentSnapshot: () => snapshot,
+      latestWorkflowTaskForProduct: () => task, createWorkflowTask: () => task,
+      updateWorkflowTask: (_id, patch) => { task = { ...task, ...patch } as never; return task; } });
+    const result = service.reconcile(value.id)!;
+    assert.equal(result.status, status === 'running' ? 'running' : 'needs_attention');
+    assert.notEqual(result.progress, 100);
+    assert.equal(result.completedAt, undefined);
+  }
 });

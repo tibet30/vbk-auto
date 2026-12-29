@@ -1,5 +1,8 @@
+// 组织产品审批范围、历史确认恢复及录入完成检查。
+import { approvalForRun, latestApprovedDecision } from "../../shared/agent-approval.js";
+export { approvalForRun } from "../../shared/agent-approval.js";
 type Json = Record<string, unknown>;
-import { approvedPlanVersion as agentProductVersion } from "../application/product-approval-projection.js";
+import { approvedPlanVersion as agentProductVersion, legacyProductVersion } from "../application/product-approval-projection.js";
 export { approvedPlanVersion as agentProductVersion } from "../application/product-approval-projection.js";
 
 import type { TrafficLineConfig } from '../../shared/contracts-traffic-line.js';
@@ -33,46 +36,38 @@ export function trafficLineCanBeDeferred(product: ProductDetail): boolean {
       && !isUnavailableTrafficResourceFailure(child.failureReason ?? "", child.variant));
 }
 
-export function approvalForRun(snapshot?: AgentSnapshot): AgentApproval | undefined {
-  return snapshot?.events.filter(e=>e.runId===snapshot.run?.id && e.type==='approval')
-    .map(e=>e.data?.approval as AgentApproval | undefined).reverse().find(a=>a?.status==='approved');
-}
-
 /**
  * Upgrade an older approval after fingerprint normalization only when the
  * product still matches the last product read before approval and every later
  * user message is an explicit recovery-only instruction.
  */
 export function recoverEquivalentApproval(product: ProductDetail, snapshot: AgentSnapshot): AgentApproval | undefined {
-  const approval = approvalForRun(snapshot) ?? [...snapshot.events].reverse()
-    .filter(event => event.type === 'approval')
-    .map(event => event.data?.approval as AgentApproval | undefined)
-    .find(item => item?.status === 'approved');
-  if (!approval || !snapshot.run) return undefined;
-  const approvalIndex = snapshot.events.findIndex((event) => event.type === 'approval'
-    && (event.data?.approval as AgentApproval | undefined)?.id === approval.id);
-  if (approvalIndex < 0) return undefined;
+  const decision = latestApprovedDecision(snapshot);
+  if (!decision || !snapshot.run || product.id !== snapshot.localProductId) return undefined;
+  const { approval, index: approvalIndex } = decision;
+  const approvedRunId = snapshot.events[approvalIndex]!.runId;
   const laterUserEvents = snapshot.events.slice(approvalIndex + 1).filter((event) => event.type === 'user');
+  if ((approvedRunId !== snapshot.run.id || approval.intentVersion !== snapshot.run.intentVersion)
+    && !laterUserEvents.some(event => event.runId === snapshot.run!.id)) return undefined;
   if (laterUserEvents.some((event) => !preservesApprovedIntent(event.content))) return undefined;
-  if (approval.productVersion === agentProductVersion(product)) {
+  const currentVersion = agentProductVersion(product);
+  if (approval.productVersion === currentVersion) {
     return { ...approval, intentVersion: snapshot.run.intentVersion };
   }
   for (let index = approvalIndex - 1; index >= 0; index -= 1) {
     const event = snapshot.events[index]!;
-    if (event.type !== 'tool_result' || !event.content.startsWith('{')) continue;
+    if (event.runId !== approvedRunId || event.type !== 'tool_result' || !event.content.startsWith('{')) continue;
+    let parsed: { id?: string; product?: ProductDetail['product'] };
     try {
-      const parsed = JSON.parse(event.content) as { id?: string; name?: string; status?: string; product?: unknown };
-      if (!parsed.product || parsed.id !== product.id) continue;
-      const approvedProduct = {
-        ...product,
-        product: parsed.product as ProductDetail['product'],
-      };
-      const currentVersion = agentProductVersion(product);
-      if (agentProductVersion(approvedProduct) !== currentVersion) return undefined;
-      return { ...approval, productVersion: currentVersion, intentVersion: snapshot.run.intentVersion };
-    } catch {
-      continue;
+      parsed = JSON.parse(event.content);
+    } catch (error) {
+      if (error instanceof SyntaxError) continue;
+      throw error;
     }
+    if (!parsed.product || parsed.id !== product.id) continue;
+    const previous = { product: parsed.product };
+    if (legacyProductVersion(previous) !== approval.productVersion || agentProductVersion(previous) !== currentVersion) return undefined;
+    return { ...approval, productVersion: currentVersion, intentVersion: snapshot.run.intentVersion };
   }
   return undefined;
 }

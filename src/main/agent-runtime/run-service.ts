@@ -8,6 +8,7 @@ import type {
   AgentToolCallRecord,
 } from "../../shared/contracts-agent-runtime.js";
 import type { AgentModelMessage } from "../agent/types.js";
+import { describeAgentFailure } from "../agent/agent-failure.js";
 import type { VbkDatabase } from "../infrastructure/database/database.js";
 import { ActionExecutor } from "./action-executor.js";
 import { isPathInside, resolveScopedPath } from "./path-scope.js";
@@ -33,6 +34,7 @@ export interface AgentRunAdvanceInput {
   history: AgentModelMessage[];
   workingDirectory?: string;
   provider: () => Promise<AgentRunProvider>;
+  assertOwner?: () => void;
   /** 任务级作用域：默认使用装配时的全量注册表。 */
   registry?: AgentSkillRegistry;
 }
@@ -65,11 +67,17 @@ export class AgentRunService {
     return { ownerUserId, threadId, runId, ...(workingDirectory ? { workingDirectory } : {}) };
   }
 
-  /** 开一次新运行；同一线程存在未终结运行时不允许开始第二次。 */
+  assertCanStart(ownerUserId: number, threadId: string): void {
+    const active = this.db.findActiveAgentRun(ownerUserId, threadId);
+    if (!active) return;
+    if (active.status === "waiting_approval") throw new Error("当前任务有待审批动作，请先批准或拒绝。");
+    if (active.status === "uncertain") throw new Error("动作结果不确定，请先核查结果再继续。");
+    if (active.status === "needs_attention") throw new Error("当前任务还有未完成的运行，请先继续或取消本次运行。");
+    throw new Error("当前任务仍在处理中，请稍候。");
+  }
+
   async start(input: AgentRunAdvanceInput & { intent: string }): Promise<AgentRun> {
-    if (this.db.findActiveAgentRun(input.ownerUserId, input.threadId)) {
-      throw new Error("当前任务还有未完成的运行，请先处理待审批动作或取消本次运行。");
-    }
+    this.assertCanStart(input.ownerUserId, input.threadId);
     const run = this.db.createAgentRun(input.ownerUserId, { threadId: input.threadId, intent: input.intent });
     return this.advance(input, run);
   }
@@ -106,6 +114,7 @@ export class AgentRunService {
       throw new Error("审批目标或账号已变化，请拒绝后重新发起。");
     }
     const targetKey = await this.grantTarget(input.scope, target.targetKey, input.workingDirectory);
+    input.assertOwner?.();
     this.loadPending(input.ownerUserId, input.threadId, input.toolCallId);
     this.db.createAgentPermissionGrant(input.ownerUserId, {
       threadId: input.threadId,
@@ -308,7 +317,17 @@ export class AgentRunService {
       runId: run.id,
       history: input.history,
       context: this.context(input.ownerUserId, input.threadId, run.id, input.workingDirectory),
-      provider: input.provider,
+      provider: async () => {
+        try {
+          return await input.provider();
+        } catch (error) {
+          this.db.updateAgentRun(input.ownerUserId, run.id, {
+            status: "needs_attention",
+            error: describeAgentFailure(error).message,
+          });
+          throw error;
+        }
+      },
     });
     return outcome.run;
   }

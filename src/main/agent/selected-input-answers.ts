@@ -1,3 +1,4 @@
+// 区分运营自由输入和选项标签，供指令修正与记忆捕获分别使用。
 import type { AgentInputRequest } from "../../shared/contracts.js";
 
 /** Call only after validating the response against the current pending request.
@@ -10,6 +11,7 @@ export function resolveSelectedAnswers(
   selectedLabels: string[];
   selectedQuestions: Array<{ id: string; label: string; selectedLabel: string }>;
   instruction: string;
+  userTexts: string[];
 } {
   const resolved: Record<string, string | string[]> = {};
   const selectedLabels: string[] = [];
@@ -33,5 +35,5 @@ export function resolveSelectedAnswers(
       if (question.kind === "text") instructions.push(...(Array.isArray(answer) ? answer : [answer]));
     }
   }
-  return { answers: resolved, selectedLabels, selectedQuestions, instruction: instructions.join("\n") };
+  return { answers: resolved, selectedLabels, selectedQuestions, userTexts: instructions, instruction: instructions.join("\n") };
 }

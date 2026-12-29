@@ -1,11 +1,9 @@
+// 按应用账号保存本地产品，建档时将首条规划任务放在同一个事务中。
 import type { ProductDetail } from "../../shared/contracts.js";
 import type { VbkDatabase } from "./database/database.js";
 import type { AppAuthStore } from "./app-auth-store.js";
 import { TibetProductConflictError, type TibetProductService } from "./tibet-products.js";
 
-/** Local authority with a read-only bridge for historical cloud products.
- * Local mutations are saved first; the storage boundary replicates them to Tibet.
- */
 export function createLocalProductService(args: {
   db: VbkDatabase; store: AppAuthStore;
   capture(product: ProductDetail): void;
@@ -34,12 +32,18 @@ export function createLocalProductService(args: {
       if (owner() !== userId) throw new Error("账号已切换，请刷新产品。");
       return owned(id, userId);
     },
-    async upsert(product) {
+    async upsert(product, options) {
       const userId = owner();
       const state = args.db.readLocalProductState(product.id);
+      if (state && options?.queuePlanning) throw new Error("产品已存在，请刷新产品列表后继续。");
       if (state) return owned(product.id, userId);
       if (args.db.getProduct(product.id)) throw new Error("已有本地产品需先确认归属，不能覆盖。");
-      const saved = args.db.saveLocalProductState(product, userId, 1);
+      const save = () => args.db.saveLocalProductState(product, userId, 1);
+      const saved = options?.queuePlanning ? args.db.runProductTransaction(() => {
+        const draft = save();
+        const workflowTask = args.db.createWorkflowTask(draft.id, draft.name);
+        return { ...draft, workflowTask };
+      }) : save();
       args.capture(saved);
       return saved;
     },

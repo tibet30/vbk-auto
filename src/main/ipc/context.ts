@@ -1,3 +1,4 @@
+// 声明主进程 IPC 处理器所使用的业务服务与事件接口。
 import type { DraftAutomation } from "../automation/automation.js";
 import type { VbkBrowser } from "../infrastructure/vbk-browser.js";
 import type { VbkDatabase } from "../infrastructure/database/database.js";
@@ -79,10 +80,10 @@ export interface MainIpcContext {
   resumePlanning?: (localProductId: string) => Promise<PlanningRunResult>;
   /** 用户从规划报错处继续；只重置耗尽的失败节点，保留其余进度。 */
   retryPlanning?: (localProductId: string) => Promise<PlanningRunResult>;
-  /** 一键创建只负责落任务；调度器在 renderer 请求结束后继续执行。 */
-  enqueueProductTask?: (product: ProductDetail) => ProductWorkflowTask;
+  /** 等待首次派发结果，后续规划由 Agent 异步执行。 */
+  enqueueProductTask?: (product: ProductDetail) => Promise<ProductWorkflowTask>;
   /** 永久废弃后台任务；运行中任务会在安全检查点停止。 */
   abandonProductTask?: (taskId: string) => Promise<ProductWorkflowTask>;
   /** 从报错处继续，或从规划起点重新执行后台任务。 */
-  resumeProductTask?: (taskId: string, mode: WorkflowTaskRetryMode) => Promise<ProductWorkflowTask>;
+  resumeProductTask?: (taskId: string, mode: WorkflowTaskRetryMode, assertAccess: () => void) => Promise<ProductWorkflowTask>;
 }

@@ -1,3 +1,4 @@
+// 投影产品 Agent 可见的阶段、已核验事实和约束。
 import type { AgentSnapshot, MemoryPromptContext, ProductDetail, ProductReadiness } from "../../shared/contracts.js";
 import { PREPARATION_PROMPT_VERSION, type PreparationGap, type PreparationMajorStage } from "../../shared/contracts-preparation.js";
 import { evaluatePreparationCompletion, toVisibleReadiness } from "../planning/preparation-completion.js";
@@ -95,6 +96,7 @@ export function buildAgentTaskContext(
     researchTasks: visible.currentStage === "itinerary" || visible.currentStage === "completion"
       ? visible.researchTasks
       : [],
+    memoryPolicy: memoryContext?.lines.length ? "偏好仅作背景，当前指令、产品事实和锁定约束优先。记忆不能代替核验、确认或授权。" : undefined,
     rules: rulesForStage(visible.currentStage, stayOnStage, visible.itineraryInputMode),
   });
 }

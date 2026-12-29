@@ -70,7 +70,7 @@ export interface AgentFinishResult {
 }
 export interface AgentSnapshotStore {
   getAgentSnapshot(id: string): AgentSnapshot | undefined;
-  saveAgentSnapshot(snapshot: AgentSnapshot): void;
+  saveAgentSnapshot(snapshot: AgentSnapshot, verifiedEntryRunId?: string): void;
 }
 export interface AgentCoreDependencies {
   desktopAccess?: { assertAllowed(action: string): Promise<void> };
@@ -117,7 +117,8 @@ export interface AgentCoreDependencies {
   /** Starts the deterministic, already-authorised VBK workflow. Returns true
    * only when Agent must yield instead of asking the model for another step. */
   handoffApprovedWorkflow?(localProductId: string, approval: AgentApproval): boolean;
-  contextFor?(localProductId: string): Promise<string>;
+  onUserTextSaved?(localProductId: string, text: string, requestId?: string): void;
+  contextFor?(localProductId: string, latestUserText?: string): Promise<string>;
   finishVerified?(localProductId: string, context?: AgentFinishContext): Promise<AgentFinishResult>;
   /** Whether a historical no-write completion still needs the business readiness gate. */
   requiresCompletionVerification?(localProductId: string, snapshot: AgentSnapshot): boolean;

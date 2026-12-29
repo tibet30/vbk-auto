@@ -1,3 +1,5 @@
+// 从原始路线核验行政节点和交通衔接，保护运营指定的景点。
+import { withoutRouteMemoryTail } from '../../shared/explicit-memory-request.js';
 import { resolveRouteLocations } from './route-location-resolution.js';
 import { withRouteRequirements } from '../../shared/route-requirement-context.js';
 import type { ProductDetail } from '../../shared/contracts.js';
@@ -23,7 +25,7 @@ export async function normaliseNumberedRouteAdministrativeNodes(detail: ProductD
   agentMessages: ReadonlyArray<{ role: string; content: string }> = []) {
   const requirementMessages = [...(detail.messages ?? []), ...agentMessages];
   const basic = detail.product.basicInfo as Json;
-  const raw = constraintUserIdea(basic);
+  const raw = withoutRouteMemoryTail(constraintUserIdea(basic));
   const numbered = hasCompleteNumberedRoute(raw, Number(basic?.days));
   const locked = extractLockedConstraints(detail, detail.messages ?? []);
   const complete = classifyItineraryInputMode(locked, Number(basic?.days), detail.planning?.userIntent) === 'complete';

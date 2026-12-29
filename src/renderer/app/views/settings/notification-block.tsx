@@ -1,8 +1,10 @@
+// 管理系统通知开关、测试和系统设置入口。
 import { BellRing, ExternalLink, LoaderCircle, Send } from "lucide-react";
 import { useState } from "react";
 import type { AppModel } from "../../app.main.model";
 import { api } from "../../helpers";
 import shared from "../shared.module.less";
+import preference from "./preference-block.module.less";
 import styles from "./notification-block.module.less";
 
 type BusyAction = "saving" | "testing" | "opening" | null;
@@ -56,26 +58,26 @@ export function NotificationBlock({ model }: { model: AppModel }) {
     }
   };
 
-  return <section className={styles.block} aria-labelledby="notification-title">
-    <div className={styles.heading}>
-      <span className={styles.icon}><BellRing size={18} aria-hidden="true" /></span>
-      <div className={styles.headingBody}>
+  return <section className={preference.block} aria-labelledby="notification-title">
+    <div className={preference.heading}>
+      <span className={preference.icon}><BellRing size={18} aria-hidden="true" /></span>
+      <div className={preference.headingBody}>
         <h2 id="notification-title">系统通知</h2>
         <p>AI 等待你回复、等待最终确认或执行失败时，通过 macOS 通知提醒你。</p>
       </div>
-      <span className={styles.status} data-enabled={enabled && supported}>
+      <span className={preference.status} data-enabled={enabled && supported}>
         {enabled && supported ? "已开启" : supported ? "已关闭" : "请使用安装版"}
       </span>
     </div>
 
-    <div className={styles.settingRow}>
-      <div className={styles.settingCopy}>
+    <div className={preference.settingRow}>
+      <div className={preference.settingCopy}>
         <strong>需要我处理时通知</strong>
         <span>仅在需要人工介入时发送，不提醒普通运行进度。</span>
       </div>
       <button
         type="button"
-        className={styles.switch}
+        className={preference.switch}
         role="switch"
         aria-checked={enabled}
         aria-label="需要我处理时发送系统通知"

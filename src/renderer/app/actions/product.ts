@@ -1,3 +1,4 @@
+// 协调产品创建、工作区切换、对话和后台任务操作。
 import { useRef } from "react";
 import { workspaceSnapshots } from "../state/workspace-snapshot-store.js";
 import type { ProductSummary, ProductWorkflowTask, WorkflowTaskRetryMode } from "../../../shared/contracts.js";
@@ -8,12 +9,12 @@ import type { AppState } from "../state/useAppState";
 
 export function useProductHandlers(state: AppState) {
   const openSequence = useRef(0);
+  const creationPending = useRef(false);
   const {
     product,
     input,
     loading,
     createInput,
-    autoConfirmCreation,
     settings,
     setInput,
     setLoading,
@@ -22,7 +23,6 @@ export function useProductHandlers(state: AppState) {
     setProducts,
     setWorkflowTasks,
     setCreating,
-    setCreateInput,
     setAutoConfirmCreation,
     setSavingProduct,
     setView,
@@ -85,6 +85,7 @@ export function useProductHandlers(state: AppState) {
   };
 
   const createProduct = async (override?: typeof createInput) => {
+    if (creationPending.current) return;
     const productInput = override ?? createInput;
     if (!hasActiveAiKey(settings)) {
       setNotice(`尚未配置 AI 模型，请先到「设置」中配置 ${aiProviderLabel(settings)} 的 API Key 后再创建产品。`);
@@ -96,6 +97,7 @@ export function useProductHandlers(state: AppState) {
       setNotice(firstFieldError);
       return;
     }
+    creationPending.current = true;
     setSavingProduct(true);
     setNotice(null);
     try {
@@ -111,15 +113,19 @@ export function useProductHandlers(state: AppState) {
       const visibleCreated = latestTask
         ? { ...created, workflowTask: latestTask, updatedAt: latestTask.updatedAt }
         : created;
-      setProducts((items) => [visibleCreated, ...items]);
+      setProducts((items) => [visibleCreated, ...items.filter(item => item.id !== created.id)]);
       if (latestTask) setWorkflowTasks((items) => [latestTask, ...items.filter((item) => item.id !== latestTask.id)]);
       setProduct(visibleCreated);
       setStage("review");
       setView("workspace");
       setCreating(false);
+      if (latestTask?.status === "needs_attention" && latestTask.stage === "queued") {
+        setNotice("产品已创建，规划未启动。请在产品列表点「从错误处」继续。");
+      }
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "创建产品失败，请重试。");
     } finally {
+      creationPending.current = false;
       setSavingProduct(false);
       setAutoConfirmCreation(false);
     }

@@ -287,7 +287,11 @@ export class AgentTurnLoop {
     const gate = await this.deps.finishVerified(id, { runId: snapshot.run.id, hadWrites, hadRemoteWrites });
     snapshot = this.snapshots.load(id);
     if (!this.snapshots.current(snapshot, token)) return;
-    if (gate.verified) { this.snapshots.finish(snapshot, true); this.snapshots.save(snapshot); return; }
+    if (gate.verified) {
+      this.snapshots.finish(snapshot, true);
+      this.snapshots.save(snapshot, hadRemoteWrites ? token.runId : undefined);
+      return;
+    }
     if (gate.finalApproval) {
       if (externalAgentActionsBlocked(this.deps.externalAgentActionsEnabled)) {
         pauseSafeStartupExternalAction(snapshot, (current, reason) => this.snapshots.pause(current, reason));
@@ -313,7 +317,13 @@ export class AgentTurnLoop {
   }
 
   private async messages(snapshot: AgentSnapshot): Promise<AgentModelMessage[]> {
-    const context = await this.deps.contextFor?.(snapshot.localProductId) ?? "";
+    let latestUserText: string | undefined;
+    for (let i = snapshot.events.length - 1; i >= 0; i--) {
+      if (snapshot.events[i].type !== "user") continue;
+      latestUserText = snapshot.events[i].content;
+      break;
+    }
+    const context = await this.deps.contextFor?.(snapshot.localProductId, latestUserText) ?? "";
     return buildModelMessages(
       `你是旅行产品操作助手。${context}\n外部写入前必须请求精确范围授权，远端写入后必须读回验证。\n`
         + "交互方式：执行期间持续简述正在做什么、工具返回了什么以及后续动作；无需用户决策时自动继续。"

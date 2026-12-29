@@ -1,19 +1,4 @@
-/**
- * AgentSnapshotManager：
- *   - 把「Agent 状态机 + 事件流 + stage lifecycle + 持久化」封装为单一入口；
- *   - 状态机：load / save / event / result / newRun / running / waiting /
- *     pause / finish / terminal；
- *   - 交互：createApproval / cancelPendingInteraction / pendingCallId /
- *     validApproval / token / current；
- *   - 流式 + 恢复：publishStreaming / interruptStreaming / markUncertain /
- *     recoverInterruptedCalls / reconcileCall / cancelCalls / failures；
- *   - blocker 助手：blockedResult / completionBlocked /
- *     openNoProgressRetryWindow（pauseAfterRepeatedBlocker 委派给 blockers.ts）。
- *
- * 文件拆出来是为了把「事件读写 + 状态机切换」单独留作主类骨架，便于在
- * core-snapshot.ts 里只放 barrel / 类型 / 公开 helper。
- */
-
+// 管理产品 Agent 快照、阶段事件、审批与运行状态。
 import { approvalForRun } from "../../../shared/agent-approval.js";
 import type {
   AgentApproval, AgentEvent, AgentInputRequest, AgentRun, AgentRunStatus, AgentSnapshot,
@@ -42,7 +27,7 @@ export class AgentSnapshotManager {
     return snapshot;
   }
 
-  save(snapshot: AgentSnapshot): AgentSnapshot {
+  save(snapshot: AgentSnapshot, verifiedEntryRunId?: string): AgentSnapshot {
     hydrateAgentStages(snapshot);
     const counts = new Map<string, number>();
     for (const event of snapshot.events) {
@@ -52,7 +37,7 @@ export class AgentSnapshotManager {
     snapshot.stages?.forEach((stage) => { stage.eventCount = counts.get(stage.id) ?? 0; });
     snapshot.updatedAt = this.now().toISOString();
     const saved = structuredClone(snapshot);
-    this.store.saveAgentSnapshot(saved);
+    this.store.saveAgentSnapshot(saved, verifiedEntryRunId);
     return structuredClone(saved);
   }
 

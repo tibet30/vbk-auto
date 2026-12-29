@@ -12,8 +12,8 @@
  * 实现策略：方法集合对象；database.ts 用 Object.assign 合并到 VbkDatabase。
  */
 
+import type { MemoryQuery } from "../parts/memory/list.js";
 import type {
-  MemoryFilter,
   MemoryInput,
   MemoryPatch,
   MemorySaveResult,
@@ -47,7 +47,7 @@ import {
 
 export const memoryMethods = {
   saveUserMemory(this: { db: Database.Database }, input: MemoryInput): MemorySaveResult { return saveUserMemory(this.db, input); },
-  listUserMemories(this: { db: Database.Database }, ownerUserId: number, filter: MemoryFilter = {}): UserMemory[] { return listUserMemories(this.db, ownerUserId, filter); },
+  listUserMemories(this: { db: Database.Database }, ownerUserId: number, filter: MemoryQuery = {}): UserMemory[] { return listUserMemories(this.db, ownerUserId, filter); },
   getUserMemory(this: { db: Database.Database }, ownerUserId: number, id: string): UserMemory | undefined { return getUserMemory(this.db, ownerUserId, id); },
   updateUserMemory(this: { db: Database.Database }, ownerUserId: number, id: string, patch: MemoryPatch): UserMemory { return updateUserMemory(this.db, ownerUserId, id, patch); },
   disableUserMemory(this: { db: Database.Database }, ownerUserId: number, id: string): UserMemory { return disableUserMemory(this.db, ownerUserId, id); },

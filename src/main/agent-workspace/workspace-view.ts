@@ -7,8 +7,6 @@ import type {
   AgentThreadWorkingDirectoryKind,
   AgentThreadWorkspace,
 } from "../../shared/contracts-agent-runtime.js";
-import type { AgentModelMessage } from "../agent/types.js";
-import { assembleThreadContext } from "./context-compression.js";
 import { workingDirectoryAvailable } from "./thread-state.js";
 
 export function composeWorkspaceView(input: {
@@ -25,12 +23,4 @@ export function composeWorkspaceView(input: {
   };
   const available = workingDirectoryAvailable(detail.thread.workingDirectory);
   return available === undefined ? base : { ...base, workingDirectoryAvailable: available };
-}
-
-export function historyMessages(
-  detail: AgentThreadDetail,
-  summary: AgentThreadDetail["thread"]["summary"],
-): AgentModelMessage[] {
-  const assembled = assembleThreadContext({ messages: detail.messages, summary });
-  return assembled.messages.map((message) => ({ role: message.role, content: message.content }));
 }

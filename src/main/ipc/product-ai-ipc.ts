@@ -1,3 +1,4 @@
+// 处理产品编辑、资源核验及 AI 辅助操作的主进程请求。
 import { getVbkRequestPage } from "../infrastructure/vbk-request-page.js";
 import { productJsonSaveStatus } from "../operations/product-json-save-policy.js";
 import { logInfo, logWarn } from "../../shared/log-timestamp.js";
@@ -149,10 +150,6 @@ export function registerProductAiIpc(context: MainIpcContext): void {
   ipcMain.handle("ai:send", async (_event, localProductId: string, content: string) => {
     if (!context.agentCore) throw new Error("Agent 服务尚未就绪，请重启应用后重试。");
     await context.desktopAccess.assertAllowed("与 AI 继续对话");
-    context.memoryService?.captureExplicitFromUserMessage(content, {
-      localProductId,
-      sourceKind: "ai:user",
-    });
     const snapshot = await context.agentCore.send(localProductId, content);
     const safe = sanitizeAgentSnapshot(snapshot);
     context.emitAgentSnapshot?.(safe);

@@ -1,11 +1,4 @@
-/**
- * 只读端口装配：把主进程已有的本地事实投影成 Skill 可读的结构化记录。
- *
- * 两条铁律：
- *  - 只投影，不新增事实——产品与账号的事实来源仍是产品库 / cookie 存储；
- *  - 只读端口不提供任何写能力，因此这些 Skill 结构上无法替代业务门禁。
- */
-
+// 向智能体投影当前应用账号的产品与本机 VBK 账号、平台只读数据。
 import type { ProductReadiness, ProductSummary } from "../../shared/contracts.js";
 import type { PoiSuggestDetailResult } from "../../shared/contracts.js";
 import type { ProviderContactCard } from "../../shared/contracts-vbk-account.js";
@@ -44,7 +37,10 @@ export interface ReadonlyPortContext {
 }
 
 function toProductRecord(
-  product: ProductSummary & { planVersion?: number; basicInfoSaved?: boolean },
+  product: Pick<ProductSummary, "id" | "name" | "status" | "productId" | "updatedAt"> & {
+    planVersion?: number;
+    basicInfoSaved?: boolean;
+  },
 ): ProductReadRecord {
   return {
     id: product.id,
@@ -57,20 +53,23 @@ function toProductRecord(
   };
 }
 
-export function buildProductReadPort(context: ReadonlyPortContext): ProductReadPort {
+export function buildProductReadPort(
+  context: ReadonlyPortContext & { getExtensionUserId: () => number | null },
+  ownerUserId: number | null,
+): ProductReadPort {
+  const owner = () => {
+    if (!ownerUserId || context.getExtensionUserId() !== ownerUserId) throw new Error("应用账号已变化，请重新打开任务。");
+    return ownerUserId;
+  };
+  const owns = (id: string) => owner() === context.db.readLocalProductState(id)?.ownerUserId;
   return {
-    list: () => context.db.listProducts().map((product) => toProductRecord(product)),
+    list: () => context.db.listOwnedLocalProductSummaries(owner()).map(toProductRecord),
     get: (id) => {
+      if (!owns(id)) return undefined;
       const detail = context.db.getProduct(id);
       return detail ? toProductRecord(detail) : undefined;
     },
-    readiness: (id) => {
-      try {
-        return typeof context.readiness === "function" ? context.readiness(id) : undefined;
-      } catch {
-        return undefined;
-      }
-    },
+    readiness: id => owns(id) ? context.readiness?.(id) : undefined,
   };
 }
 

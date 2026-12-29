@@ -14,7 +14,7 @@ import type { AgentTranscriptEntry } from "../infrastructure/database/parts/agen
 
 export interface AgentRunProvider {
   model: AgentModel;
-  systemPrompt: string;
+  systemPrompt: string | (() => Promise<string>);
 }
 
 export interface AdvanceAgentRunInput {
@@ -70,9 +70,10 @@ export async function advanceAgentRun(input: AdvanceAgentRunInput): Promise<Adva
     const step = run.step + 1;
     let reply: Awaited<ReturnType<AgentModel["complete"]>>;
     try {
+      const prompt = typeof provider.systemPrompt === "string" ? provider.systemPrompt : await provider.systemPrompt();
       reply = await provider.model.complete({
         messages: [
-          { role: "system", content: provider.systemPrompt },
+          { role: "system", content: prompt },
           ...input.history,
           ...transcript,
         ],

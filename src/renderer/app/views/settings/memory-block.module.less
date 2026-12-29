@@ -1,0 +1,17 @@
+/* 记忆列表、状态反馈和分页，标题与开关沿用设置页通用样式。 */
+.capture { padding-bottom: 0; gap: 10px; }
+.state, .meta, .hint, .pager { color: var(--muted-foreground); font-size: var(--fs-sm); }
+.state { white-space: nowrap; }
+.hint, .error { margin: 12px 0 0; }
+.error { color: var(--destructive); overflow-wrap: anywhere; font-size: var(--fs-sm); }
+.list { margin: 12px 0 0; padding: 0; list-style: none; }
+.row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
+.row:last-child { padding-bottom: 0; }
+.row > :last-child { flex-shrink: 0; }
+.body { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.body p { margin: 4px 0 0; white-space: pre-wrap; font-size: 13px; line-height: 1.55; }
+.meta, .pager { display: flex; align-items: center; gap: 8px; }
+.pager { justify-content: flex-end; margin-top: 12px; }
+@media (max-width: 640px) {
+  .row { align-items: flex-start; flex-direction: column; gap: 8px; }
+}

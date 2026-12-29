@@ -1,18 +1,8 @@
-/**
- * agent/integration-setup 入口（barrel + installProductAgent）：
- *   - restore.ts：restoreExplicitOperatorDeletion + mentionsDay +
- *     restoreContextIdentifiesReceipt + restoreExplicitAlternativeSlots；
- *   - prepare-user-instruction.ts：用户明确指令（含数据风险 POI 剔除后重录）落库；
- *
- * installProductAgent 是 AgentCore 的胶水代码：
- *   - 注入 OpenAI model + tools + 各种 gate（approval precondition / finish
- *     verified / workflow replay / uncertain write reconciliation）；
- *   - 启动后返回的 cleanup 函数把 runVbkPageExclusive / productMutations /
- *     agentWriteGuard 装回 automation runner；
- *   - 不在此处做具体业务执行，只做依赖注入。
- */
+// 连接产品 Agent、规划模型、审批门禁、录入以及成功后的自动复盘。
+import { persistAgentProgress } from "./integration-setup/product-review.js";
 import { productCoverGenerator } from "../operations/generated-cover.js";
 import type { ResourceQueryOverrides } from "../planning/resource-query-overrides.js";
+import type { PlanningStage } from "../../shared/contracts-planning.js";
 import type { MainIpcContext } from "../ipc/context.js";
 import { aiProviderConfig, aiProviderLabel as resolveAiProviderLabel } from "../../shared/ai-provider-config.js";
 import { OpenAICompatiblePlannerAdapter, planningTransportOptions } from "../planning/adapters/openai-compatible-adapter.js";
@@ -49,6 +39,14 @@ export {
   restoreExplicitAlternativeSlots,
   mentionsDay,
 } from "./integration-setup/restore.js";
+
+const stageMemoryQuery: Partial<Record<PlanningStage, string>> = {
+  skeleton: "用车、住宿、预算、审批流程",
+  basicInfo: "标题",
+  itinerary: "行程、用车、住宿、交通",
+  presentation: "文案",
+  commercial: "报价",
+};
 
 /** Wire the loop now; install browser guards when Electron creates its services. */
 export function installProductAgent(context: MainIpcContext, resourceQueries?: ResourceQueryOverrides,
@@ -107,20 +105,13 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
         const profile = aiProviderConfig(settings, settings.aiProvider);
         const key = await apiKey(settings.aiProvider);
         if (!key) throw new Error("请先配置 AI 密钥。");
-        const product = db.getProduct(localProductId);
-        if (!product) throw productNotFound(localProductId);
         const transport = planningTransportOptions(settings.aiProvider);
         const adapter = new OpenAICompatiblePlannerAdapter({ apiKey: key, baseUrl: profile.baseUrl, model: profile.model, ...transport,
           extraParams: { ...(transport.extraParams ?? {}), ...gatewayAttributionFields(settings.aiProvider, productAttribution(db, localProductId, "planning")) },
           presentationRejectedWords: db.listRejectedPresentationWords(), itineraryRejectedWords: db.listRejectedItineraryWords(), basicInfoRejectedWords: db.listRejectedBasicInfoWords(), provider: settings.aiProvider, recordUsage: (event) => recordAgentUsage(db, localProductId, event) });
         // The adapter owns the stage-specific function schema. Its context is
         // intentionally a single current-product snapshot for this one-shot run.
-        let memoryContext;
-        try {
-          memoryContext = context.memoryService?.loadContextMemories({ localProductId });
-        } catch {
-          memoryContext = undefined;
-        }
+        const memoryContext = await context.memoryService?.modelContext({ localProductId, query: stageMemoryQuery[stage] });
         const plannerContext = agentPlannerContextForRun(
           db, localProductId, resolveAiProviderLabel(settings), profile.model, memoryContext,
         );
@@ -223,15 +214,14 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
       });
       return true;
     },
-    contextFor: async (localProductId) => {
-      let memoryContext;
-      try {
-        memoryContext = context.memoryService?.loadContextMemories({ localProductId });
-      } catch {
-        memoryContext = undefined;
-      }
-      return agentTaskContext(db, localProductId, memoryContext, readiness(localProductId));
+    onUserTextSaved: (localProductId, content, requestId) => {
+      context.memoryService?.captureExplicitFromUserMessage(content, {
+        localProductId, sourceKind: requestId ? "agent:response" : "agent:user", sourceEventId: requestId,
+      });
     },
+    contextFor: async (localProductId, query) => agentTaskContext(
+      db, localProductId, await context.memoryService?.modelContext({ localProductId, query }), readiness(localProductId),
+    ),
     normalizeApprovalScope: async (localProductId, scope) => {
       await backfillEnteredItineraryDays(context, localProductId);
       return normalizeAgentApprovalScope(db.getProduct(localProductId)!, scope);
@@ -293,7 +283,10 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
     },
   }, {
     getAgentSnapshot: (localProductId) => db.getAgentSnapshot(localProductId),
-    saveAgentSnapshot: (snapshot) => { db.saveAgentSnapshot(snapshot); emitAgentSnapshot(snapshot); },
+    saveAgentSnapshot: (snapshot, verifiedEntryRunId) => {
+      persistAgentProgress(context, snapshot, verifiedEntryRunId);
+      emitAgentSnapshot(snapshot);
+    },
   });
   return () => {
     context.automation.setRunVbkPageExclusive((task) => productWorkflows.runVbkPageExclusive(task));

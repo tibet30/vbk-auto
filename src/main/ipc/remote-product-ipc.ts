@@ -1,6 +1,8 @@
 // 注册产品创建、读取和后台任务的 IPC 入口。
 import { registerOperatorSmallGroupIpc } from "./operator-small-group-ipc.js";
 import { logInfo } from "../../shared/log-timestamp.js";
+import { constraintUserIdea } from "../../shared/product-idea-optimization.js";
+import { fingerprint } from "../planning/product-idea-optimizer.js";
 import type { CreateProductInput } from "../../shared/contracts.js";
 import {
   createRemoteProduct,
@@ -50,36 +52,62 @@ export function registerRemoteProductIpc(context: MainIpcContext): void {
     }
     return db.getProductExecutionTimes(ids);
   });
-  ipcMain.handle("workflowTasks:list", () => {
-    return db.listWorkflowTasks();
-  });
-  ipcMain.handle("workflowTasks:get", (_event, id: string) => {
+  const ownedTask = (id: string) => {
+    const owner = context.getExtensionUserId();
     const task = db.getWorkflowTask(id);
-    if (!task) throw new Error(`后台任务不存在：${id}`);
-    return task;
+    const state = task && db.readLocalProductState(task.localProductId);
+    if (!owner || !task || state?.ownerUserId !== owner) throw new Error(`后台任务不存在：${id}`);
+    return { task, state };
+  };
+  ipcMain.handle("workflowTasks:list", () => {
+    const owner = context.getExtensionUserId();
+    if (!owner) return [];
+    const ids = new Set(db.ownedLocalProductIds(owner));
+    return db.listWorkflowTasks().filter(task => ids.has(task.localProductId));
   });
+  ipcMain.handle("workflowTasks:get", (_event, id: string) => ownedTask(id).task);
   ipcMain.handle("workflowTasks:abandon", async (_event, id: string) => {
     if (!context.abandonProductTask) throw new Error("后台任务服务尚未就绪，请重启应用后重试。");
-    const task = db.getWorkflowTask(id);
-    if (!task) throw new Error(`后台任务不存在：${id}`);
+    const { state } = ownedTask(id);
     const abandoned = await context.abandonProductTask(id);
+    if (context.getExtensionUserId() !== state.ownerUserId) throw new Error("账号已切换，请刷新任务列表。");
     return abandoned;
   });
   ipcMain.handle("workflowTasks:resume", async (_event, id: string, mode: "from_error" | "from_start") => {
     if (!context.resumeProductTask) throw new Error("后台任务服务尚未就绪，请重启应用后重试。");
+    const owner = context.getExtensionUserId();
     await context.desktopAccess.assertAllowed("重新执行后台任务");
-    return context.resumeProductTask(id, mode);
+    const assertAccess = () => {
+      if (context.getExtensionUserId() !== owner) throw new Error("账号已切换，请刷新任务列表。");
+      const { state } = ownedTask(id);
+      if (state.vbkAccount && state.vbkAccount !== context.desktopAccess.currentAccountKey()) {
+        throw new Error("请切换到产品绑定的 VBK 账号后再继续。");
+      }
+    };
+    assertAccess();
+    const resumed = await context.resumeProductTask(id, mode, assertAccess);
+    assertAccess();
+    return resumed;
   });
   ipcMain.handle("products:create", async (_event, input: CreateProductInput) => {
+    if (!context.agentCore || !context.enqueueProductTask) throw new Error("Agent 服务尚未就绪，请重启应用后重试。");
+    const owner = context.getExtensionUserId();
+    if (!owner) throw new Error("请先登录应用账号后再创建产品。");
+    if (input.ideaOptimization && input.ideaOptimization.sourceFingerprint !== fingerprint({
+      ...input, userIdea: input.ideaOptimization.originalIdea,
+    })) throw new Error("AI 优化记录与原始需求不一致，请重新优化或使用原版。");
     const login = await context.productWorkflows.runVbkPageExclusive(() => context.browser.status(true));
     if (!login.loggedIn) {
       throw new Error(login.message || "无法创建产品：请先登录 VBK。");
     }
     const accountName = login.accountName?.trim() || login.loginAccount?.trim() || null;
-    const vbkAccount = login.loginAccount?.trim() || accountName;
     if (!accountName) throw new Error("无法创建产品：未能识别当前 VBK 账号，请重新登录后再试。");
+    const vbkAccount = login.loginAccount?.trim() || accountName;
     context.desktopAccess.observe(vbkAccount);
     await context.desktopAccess.assertAllowed("创建产品");
+    if (context.getExtensionUserId() !== owner || context.desktopAccess.currentAccountKey() !== vbkAccount) {
+      throw new Error("账号已切换，请重新核对产品后创建。");
+    }
     assertCreatePreconditions(db, vbkAccount);
     db.setSetting("vbkAccountName", accountName);
     const created = await createRemoteProduct(db, remoteProducts, input, vbkAccount, vbkAccount);
@@ -94,14 +122,22 @@ export function registerRemoteProductIpc(context: MainIpcContext): void {
         reason: created.injectReason,
       });
     }
-    const initialProduct = db.getProduct(created.product.id) ?? created.product;
-    db.createWorkflowTask(initialProduct.id, initialProduct.name);
-    if (!context.agentCore) throw new Error("Agent 服务尚未就绪，请重启应用后重试。");
-    const snapshot = await context.agentCore.send(initialProduct.id,
-      "请读取刚创建的产品和用户要求，完成本地规划与资源核验；任何 VBK 写入都必须先请求明确审批。");
-    context.emitAgentSnapshot?.(snapshot);
-    broadcastProduct(initialProduct);
-    return { ...initialProduct, workflowTask: db.latestWorkflowTaskForProduct(initialProduct.id) };
+    const { product } = created;
+    if (context.getExtensionUserId() !== owner || db.readLocalProductState(product.id)?.ownerUserId !== owner) {
+      throw new Error("账号已切换，产品已创建，请切回原账号查看。");
+    }
+    if (input.ideaSource === "manual") {
+      context.memoryService?.captureExplicitFromUserMessage(constraintUserIdea(product.product.basicInfo), {
+        localProductId: product.id, sourceKind: "product:create",
+      });
+    }
+    const workflowTask = await context.enqueueProductTask(product);
+    if (context.getExtensionUserId() !== owner) throw new Error("账号已切换，产品已创建，请切回原账号查看。");
+    const latest = db.getProduct(product.id);
+    if (!latest) throw productNotFound(product.id);
+    const result = { ...latest, workflowTask };
+    broadcastProduct(result);
+    return result;
   });
   ipcMain.handle("products:get", async (_event, id: string) => {
     const agent = db.getAgentSnapshot(id);

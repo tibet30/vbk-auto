@@ -1,3 +1,5 @@
+// 检查已保存行程是否保留完整编号路线中的途经地、景点和接送安排。
+import { withoutRouteMemoryTail } from "../../shared/explicit-memory-request.js";
 import type { ProductDetail } from "../../shared/contracts.js";
 import { hasCompletePoi, requiresItineraryPoi } from "../../shared/itinerary-activity-kind.js";
 import { dayHasTransportArrangement } from "../../shared/itinerary-support-arrangements.js";
@@ -114,7 +116,7 @@ function containsAllCharacters(haystack: string, needle: string): boolean {
 }
 
 function completeNumberedRouteRows(raw: string, days: number): RegExpMatchArray[] | undefined {
-  const route = raw.replace(/(?:^|[\n\r])\s*(?:住宿与商业配置|住宿配置|商业配置|录入配置)[:：][\s\S]*$/u, "");
+  const route = withoutRouteMemoryTail(raw).replace(/(?:^|[\n\r])\s*(?:住宿与商业配置|住宿配置|商业配置|录入配置)[:：][\s\S]*$/u, "");
   const rows = [...route.matchAll(/^\s*(\d{1,2})\s*[-、:：.]\s*([^\n\r]+)/gm)];
   if (rows.length !== days || new Set(rows.map(row => Number(row[1]))).size !== days
     || rows.some(row => Number(row[1]) < 1 || Number(row[1]) > days)

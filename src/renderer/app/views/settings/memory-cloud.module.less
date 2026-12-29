@@ -1,0 +1,67 @@
+/* 个人同步状态、版本选择与团队复盘共用设置页的紧凑行布局。 */
+.section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: var(--fs-sm);
+  line-height: var(--line);
+  overflow-wrap: anywhere;
+}
+
+.row, .preference, .topic li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.row > :last-child, .evidence { flex-shrink: 0; }
+.copy { min-width: 0; flex: 1; }
+.copy h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.copy h3 svg { color: var(--ai-teal); }
+.copy p, .note { margin: 4px 0 0; color: var(--muted-foreground); }
+.error { margin: 10px 0 0; color: var(--destructive-foreground); }
+
+.review, .conflicts, .versions > div {
+  display: grid;
+  gap: 8px;
+}
+.review, .versions > div {
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--muted);
+}
+.review, .conflicts, .preference, .team { margin-top: 12px; }
+.review p, .versions p { margin: 0; white-space: pre-wrap; }
+.conflicts > strong { color: var(--warning-foreground); }
+.versions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.versions > div { grid-template-rows: auto 1fr auto; }
+.versions button { justify-self: start; }
+
+.team, .preference { padding-top: 12px; border-top: 1px solid var(--border); }
+.totals { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.totals strong { font-size: var(--fs-base); }
+.totals span, .evidence { color: var(--muted-foreground); }
+.form h4 { margin: 14px 0 0; color: var(--ai-teal-foreground); font-size: var(--fs-base); }
+.topic { margin-top: 8px; }
+.topic summary { cursor: pointer; color: var(--muted-foreground); }
+.topic summary strong { font-size: var(--fs-base); color: var(--foreground); }
+.topic summary > span { margin-left: 10px; }
+.topic summary .summary { display: block; margin: 4px 0 0 16px; }
+.topic:not([open]) .summary { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.topic ul { margin: 4px 0 0 16px; padding: 0; list-style: none; }
+.topic li { border-left: 2px solid var(--border); padding: 6px 10px; }
+.topic li span { white-space: pre-wrap; }
+
+@media (max-width: 640px) {
+  .section > .row, .topic li { align-items: flex-start; flex-direction: column; }
+  .versions { grid-template-columns: 1fr; }
+}

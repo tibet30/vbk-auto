@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { CreateProductInput } from "../../shared/contracts.js";
 import { PRODUCT_FORMS } from "../../shared/product-form.js";
+import { cloudCommandSchema } from "../memory/cloud-schema.js";
 
 const localProductIdSchema = z.string().trim().min(1).max(160)
   .regex(/^[A-Za-z0-9._:-]+$/, "产品 ID 含非法字符");
@@ -43,7 +44,7 @@ const memoryFilterSchema = z.object({
   scopeKey: z.string().trim().min(1).max(200).optional(),
   includeInactive: z.boolean().optional(),
   limit: z.number().int().min(1).max(200).optional(),
-  offset: z.number().int().min(0).max(10_000).optional(),
+  offset: z.number().int().min(0).optional(),
   order: z.enum(["updated", "evidence"]).optional(),
 }).strict();
 const memoryPatchSchema = z.object({
@@ -64,6 +65,7 @@ const productCreateShape = {
   productForm: z.enum(PRODUCT_FORMS),
   operatorSplitGroup: z.boolean().optional(),
   userIdea: z.string().max(1000).optional(),
+  ideaSource: z.enum(["manual", "document"]).optional(),
   autoConfirm: z.boolean().optional(),
   ideaOptimization: z.object({
     optimizedIdea: z.string().trim().min(1).max(1000),
@@ -84,6 +86,10 @@ const productCreateShape = {
 } satisfies Record<keyof CreateProductInput, z.ZodType>;
 const productCreateSchema = z.object(productCreateShape).strict();
 
+const MEMORY_MANAGEMENT_CHANNELS = new Set([
+  "memory:list", "memory:update", "memory:disable", "memory:delete", "memory:settings",
+]);
+
 const PRODUCT_ID_FIRST_CHANNELS = new Set([
   'workspace:get',
   "products:get", "products:delete", "products:readiness", "products:updateReviewField", "products:updateProductJson",
@@ -93,7 +99,7 @@ const PRODUCT_ID_FIRST_CHANNELS = new Set([
   "planning:start", "planning:resume", "planning:state", "planning:rerunMajorStage", "planning:acceptItineraryAndRerunCompletion",
   "workflowTasks:get", "workflowTasks:abandon", "workflowTasks:resume",
   "agent:get", "agent:send", "agent:repairIllegalKeywords", "agent:respond", "agent:approve", "agent:createTrafficChildren", "agent:pause", "agent:resume", "agent:abandon",
-  "memory:saveExplicit", "memory:list", "memory:get", "memory:update", "memory:disable", "memory:delete", "memory:maintenance", "memory:settings",
+  "memory:saveExplicit", "memory:get", "memory:maintenance",
 ]);
 
 function parse<T>(channel: string, label: string, schema: z.ZodType<T>, value: unknown): T {
@@ -111,6 +117,10 @@ function assertPlainObject(channel: string, label: string, value: unknown): void
 }
 
 export function validateIpcArguments(channel: string, args: unknown[]): void {
+  if (channel === "memory:cloud") parse(channel, "command", z.tuple([cloudCommandSchema]), args);
+  if (MEMORY_MANAGEMENT_CHANNELS.has(channel)) {
+    parse(channel, "localProductId", localProductIdSchema.nullable(), args[0]);
+  }
   if (PRODUCT_ID_FIRST_CHANNELS.has(channel) || channel === "cover:generate") {
     parse(channel, "localProductId", localProductIdSchema, args[0]);
   }

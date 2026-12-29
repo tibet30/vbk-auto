@@ -1,3 +1,4 @@
+// 在当前审批范围内交接确定性录入，并在最终回读成功后保存完成凭据。
 import type { AgentApproval, AgentSnapshot } from "../../shared/contracts.js";
 import type { AgentSnapshotManager } from "./core-snapshot.js";
 import type { AgentCoreDependencies } from "./types.js";
@@ -53,14 +54,16 @@ export class AgentHandoff {
         this.snapshots.finish(snapshot, true);
         return this.snapshots.save(snapshot);
       }
+      const runId = snapshot.run.id;
       if (this.deps.finishVerified) {
         const gate = await this.deps.finishVerified(id, {
-          runId: snapshot.run.id,
+          runId,
           hadWrites: true,
           hadRemoteWrites: true,
           deterministicWorkflow: true,
         });
         snapshot = this.snapshots.load(id);
+        if (snapshot.run?.id !== runId || this.snapshots.validApproval(snapshot)?.id !== approvalId) return snapshot;
         if (!gate.verified) {
           this.snapshots.pause(snapshot, gate.message ?? "自动录入完成核对未通过，请继续处理。");
           return this.snapshots.save(snapshot);
@@ -68,7 +71,7 @@ export class AgentHandoff {
       }
       this.snapshots.event(snapshot, "status", "母产品已按本次授权录入并通过最终回读；交通套餐结果见各子产品记录。", { deterministicWorkflow: true });
       this.snapshots.finish(snapshot);
-      return this.snapshots.save(snapshot);
+      return this.snapshots.save(snapshot, this.deps.finishVerified ? runId : undefined);
     });
   }
 

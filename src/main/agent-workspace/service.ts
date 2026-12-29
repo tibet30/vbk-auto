@@ -1,3 +1,4 @@
+// 编排通用智能体的任务、消息、运行和审批，限定账号与技能范围。
 import type {
   AgentThread,
   AgentThreadDetail,
@@ -8,13 +9,12 @@ import type {
   AgentApprovalScope,
   AgentArtifactPreview,
   AgentCapabilities,
-  AgentExternalToolsSnapshot,
-  AgentMcpServerInput,
+  AgentRun,
   AgentThreadWorkspace,
 } from "../../shared/contracts-agent-runtime.js";
 import { toAgentFailureError } from "../agent/agent-failure.js";
 import type { MainIpcContext } from "../ipc/context.js";
-import { buildThreadSummary } from "./context-compression.js";
+import { assembleThreadContext, buildThreadSummary } from "./context-compression.js";
 import { buildAccountReadPort, buildProductReadPort } from "./ports.js";
 import { buildVbkReadPortFromContext } from "./vbk-adapter.js";
 import { buildVbkWritePortFromContext } from "./vbk-write-adapter.js";
@@ -25,14 +25,20 @@ import { createModelProvider } from "./model-context.js";
 import { automaticTitle, threadStatusFor } from "./thread-state.js";
 import { resolveTemporaryWorkspaceRoot, ThreadWorkspaceDirectory } from "./workspace-directory.js";
 import { previewWorkspaceArtifact, resolveWorkspaceArtifact } from "./workspace-artifacts.js";
-import { composeWorkspaceView, historyMessages } from "./workspace-view.js";
+import { composeWorkspaceView } from "./workspace-view.js";
 import {
   createAgentRuntime,
   registryForScope,
-  type AgentSkillRegistry,
+  type AgentSkill,
   type AgentRuntime,
   type ResolvedArtifact,
 } from "../agent-runtime/index.js";
+
+type ThreadCommand =
+  | { kind: "send"; prompt: string }
+  | { kind: "resume" }
+  | { kind: "approve"; toolCallId: string; scope: AgentApprovalScope }
+  | { kind: "reject"; toolCallId: string; reason?: string };
 
 export class AgentWorkspaceService {
   private readonly running = new Set<string>();
@@ -41,6 +47,8 @@ export class AgentWorkspaceService {
   /** 设置页入口：与对话链路共用同一批 MCP 连接。 */
   readonly externalTools: ExternalToolSettings;
   private runtime: AgentRuntime;
+  private runtimeOwner: number | null = null;
+  private installedSkills: readonly AgentSkill[] = [];
 
   constructor(
     private readonly context: MainIpcContext,
@@ -59,26 +67,31 @@ export class AgentWorkspaceService {
   }
 
   /** 只读端口只投影本机事实；外部 MCP Skill 也在这里装配，仍走同一套审批与收据。 */
-  private buildRuntime(): AgentRuntime {
-    return createAgentRuntime(this.context.db, {
-      products: buildProductReadPort(this.context),
+  private buildRuntime(owner = this.runtimeOwner): AgentRuntime {
+    const skills = this.externalToolRuntime.currentSkills();
+    const runtime = createAgentRuntime(this.context.db, {
+      products: buildProductReadPort(this.context, owner),
       accounts: buildAccountReadPort(this.context),
       vbk: buildVbkReadPortFromContext(this.context),
       vbkWrite: buildVbkWritePortFromContext(this.context),
       tibet: buildTibetReadPortFromContext(this.context),
-      extraSkills: this.externalToolRuntime.currentSkills(),
+      extraSkills: skills,
     });
+    this.runtimeOwner = owner;
+    this.installedSkills = skills;
+    return runtime;
   }
 
-  /** 每次开跑前刷新外部工具配置；失败只体现在面板诊断里，不阻断内置能力。 */
-  /** 任务级 Skill 作用域：未设置时复用全量注册表。 */
-  private registryFor(thread: { enabledSkills?: string[] }): AgentSkillRegistry {
-    return registryForScope(this.runtime.registry, thread.enabledSkills);
+  private async reloadExternalTools(owner: number | null): Promise<void> {
+    const { skills } = await this.externalToolRuntime.refresh();
+    this.assertOwner(owner);
+    if (this.runtimeOwner === owner && this.installedSkills.length === skills.length
+      && skills.every((skill, i) => this.installedSkills[i] === skill)) return;
+    this.runtime = this.buildRuntime(owner);
   }
 
-  private async reloadExternalTools(): Promise<void> {
-    await this.externalToolRuntime.refresh();
-    this.runtime = this.buildRuntime();
+  private assertOwner(owner: number | null): void {
+    if (this.context.getExtensionUserId() !== owner) throw new Error("应用账号已变化，请重新打开任务。");
   }
 
   private owner(): number {
@@ -151,6 +164,7 @@ export class AgentWorkspaceService {
     const thread = this.context.db.getAgentThread(owner, id);
     if (!thread) throw new Error(`智能体任务不存在：${id}`);
     const directory = await this.directories.resolve(thread);
+    this.assertOwner(owner);
     if (directory !== thread.workingDirectory) {
       this.context.db.updateAgentThread(owner, id, { workingDirectory: directory });
     }
@@ -158,57 +172,17 @@ export class AgentWorkspaceService {
   }
 
   async send(id: string, content: string): Promise<AgentThreadWorkspace> {
-    const owner = this.owner();
     const prompt = content.trim();
     if (!prompt) throw new Error("请输入任务内容。");
-    if (this.running.has(id)) throw new Error("当前任务仍在处理中，请稍候。");
-    const current = this.context.db.getAgentThread(owner, id);
-    if (!current) throw new Error(`智能体任务不存在：${id}`);
-    if (current.status === "archived") throw new Error("已归档任务不能继续执行，请先恢复任务。");
-    const active = this.context.db.findActiveAgentRun(owner, id);
-    if (active?.status === "waiting_approval") throw new Error("当前任务有待审批动作，请先批准或拒绝。");
-
-    this.running.add(id);
-    this.context.db.addAgentThreadMessage(owner, id, "user", prompt);
-    this.context.memoryService?.captureExplicitFromUserMessage(prompt, {
-      sourceKind: "agent-workspace:user",
-      taskId: id,
-    });
-    this.context.db.updateAgentThread(owner, id, {
-      ...(current.title === "新任务" ? { title: automaticTitle(prompt) } : {}),
-      runtimeStatus: "running",
-    });
-    try {
-      await this.reloadExternalTools();
-      const before = this.context.db.getAgentThreadDetail(owner, id);
-      const sum = buildThreadSummary(before.messages, before.thread.summary);
-      if (sum) this.context.db.updateAgentThread(owner, id, { summary: sum });
-      const history = historyMessages(before, sum);
-      const run = await this.runtime.runs.start({
-        ownerUserId: owner,
-        threadId: id,
-        intent: prompt,
-        registry: this.registryFor(current),
-        history,
-        workingDirectory: await this.prepareWorkingDirectory(id),
-        provider: () => createModelProvider({ context: this.context, summary: sum, skills: this.runtime.registry.summaries() }),
-      });
-      this.context.db.updateAgentThread(owner, id, { runtimeStatus: threadStatusFor(run) });
-      return this.get(id);
-    } catch (error) {
-      this.context.db.updateAgentThread(owner, id, { runtimeStatus: "needs_attention" });
-      throw toAgentFailureError(error);
-    } finally {
-      this.running.delete(id);
-    }
+    return this.advance(id, { kind: "send", prompt });
   }
 
   async approve(threadId: string, toolCallId: string, scope: AgentApprovalScope): Promise<AgentThreadWorkspace> {
-    return this.advancePending(threadId, toolCallId, "approve", { scope });
+    return this.advance(threadId, { kind: "approve", toolCallId, scope });
   }
 
   async reject(threadId: string, toolCallId: string, reason?: string): Promise<AgentThreadWorkspace> {
-    return this.advancePending(threadId, toolCallId, "reject", { reason });
+    return this.advance(threadId, { kind: "reject", toolCallId, reason });
   }
 
   /** 不确定写入的核查入口：只读回读，收敛后任务回到"需要处理，可继续"。 */
@@ -227,30 +201,7 @@ export class AgentWorkspaceService {
 
   /** 从中断处继续当前运行（只在 needs_attention 时可用）。 */
   async resume(threadId: string): Promise<AgentThreadWorkspace> {
-    const owner = this.owner();
-    if (this.running.has(threadId)) throw new Error("当前任务仍在处理中，请稍候。");
-    const thread = this.context.db.getAgentThread(owner, threadId);
-    if (!thread) throw new Error(`智能体任务不存在：${threadId}`);
-    this.running.add(threadId);
-    try {
-      await this.reloadExternalTools();
-      const before = this.context.db.getAgentThreadDetail(owner, threadId);
-      const run = await this.runtime.runs.resume({
-        ownerUserId: owner,
-        threadId,
-        registry: this.registryFor(thread),
-        history: historyMessages(before, before.thread.summary),
-        workingDirectory: await this.prepareWorkingDirectory(threadId),
-        provider: () => createModelProvider({ context: this.context, summary: before.thread.summary, skills: this.runtime.registry.summaries() }),
-      });
-      this.context.db.updateAgentThread(owner, threadId, { runtimeStatus: threadStatusFor(run) });
-      return this.get(threadId);
-    } catch (error) {
-      this.context.db.updateAgentThread(owner, threadId, { runtimeStatus: "needs_attention" });
-      throw toAgentFailureError(error);
-    } finally {
-      this.running.delete(threadId);
-    }
+    return this.advance(threadId, { kind: "resume" });
   }
 
   /** 校验并解析收据登记的产物；真正的系统打开动作留在 IPC 层。 */
@@ -265,7 +216,7 @@ export class AgentWorkspaceService {
 
   /** 当前能力：只读注册表与外部工具状态，不触发模型调用。 */
   async capabilities(): Promise<AgentCapabilities> {
-    await this.externalToolRuntime.refresh();
+    await this.reloadExternalTools(this.context.getExtensionUserId());
     return {
       skills: this.runtime.registry.summaries(),
       externalTools: this.externalToolRuntime.currentStatus(),
@@ -280,49 +231,69 @@ export class AgentWorkspaceService {
     return this.get(threadId);
   }
 
-  private async advancePending(
-    threadId: string,
-    toolCallId: string,
-    mode: "approve" | "reject",
-    extra: { scope?: AgentApprovalScope; reason?: string },
-  ): Promise<AgentThreadWorkspace> {
+  private async advance(id: string, command: ThreadCommand): Promise<AgentThreadWorkspace> {
     const owner = this.owner();
-    if (this.running.has(threadId)) throw new Error("当前任务仍在处理中，请稍候。");
-    const thread = this.context.db.getAgentThread(owner, threadId);
-    if (!thread) throw new Error(`智能体任务不存在：${threadId}`);
-    this.running.add(threadId);
+    const { db } = this.context;
+    if (this.running.has(id)) throw new Error("当前任务仍在处理中，请稍候。");
+    const thread = db.getAgentThread(owner, id);
+    if (!thread) throw new Error(`智能体任务不存在：${id}`);
+    if (command.kind === "send") {
+      if (thread.status === "archived") throw new Error("已归档任务不能继续执行，请先恢复任务。");
+      this.runtime.runs.assertCanStart(owner, id);
+    }
+    this.running.add(id);
     try {
-      const before = this.context.db.getAgentThreadDetail(owner, threadId);
-      const run = mode === "approve"
-        ? await this.runtime.runs.approve({
-          ownerUserId: owner,
-          threadId,
-          toolCallId,
-          registry: this.registryFor(thread),
-          scope: extra.scope ?? "once",
-          history: historyMessages(before, before.thread.summary),
-          workingDirectory: await this.prepareWorkingDirectory(threadId),
-          provider: () => createModelProvider({ context: this.context, summary: before.thread.summary, skills: this.runtime.registry.summaries() }),
-        })
-        : await this.runtime.runs.reject({
-          ownerUserId: owner,
-          threadId,
-          toolCallId,
-          ...(extra.reason ? { reason: extra.reason } : {}),
-          workingDirectory: await this.prepareWorkingDirectory(threadId),
+      if (command.kind === "send") {
+        const message = db.addAgentThreadMessage(owner, id, "user", command.prompt);
+        this.context.memoryService?.captureExplicitFromUserMessage(command.prompt, {
+          sourceKind: "agent-workspace:user", taskId: id, sourceEventId: message.id,
         });
-      const summary = buildThreadSummary(before.messages, before.thread.summary);
-      this.context.db.updateAgentThread(owner, threadId, {
+        db.updateAgentThread(owner, id, {
+          ...(thread.title === "新任务" ? { title: automaticTitle(command.prompt) } : {}),
+          runtimeStatus: "running",
+        });
+      }
+      const run = await this.executeCommand(thread, command);
+      const result = db.getAgentThreadDetail(owner, id);
+      const summary = buildThreadSummary(result.messages, result.thread.summary);
+      result.thread = db.updateAgentThread(owner, id, {
         runtimeStatus: threadStatusFor(run),
         ...(summary ? { summary } : {}),
       });
-      return this.get(threadId);
+      this.assertOwner(owner);
+      return this.compose(result);
     } catch (error) {
-      this.context.db.updateAgentThread(owner, threadId, { runtimeStatus: "needs_attention" });
+      db.updateAgentThread(owner, id, { runtimeStatus: "needs_attention" });
       throw toAgentFailureError(error);
     } finally {
-      this.running.delete(threadId);
+      this.running.delete(id);
     }
+  }
+
+  private async executeCommand(thread: AgentThread, command: ThreadCommand): Promise<AgentRun> {
+    const { ownerUserId, id: threadId } = thread;
+    const assertOwner = () => this.assertOwner(ownerUserId);
+    const workingDirectory = await this.prepareWorkingDirectory(threadId);
+    assertOwner();
+    if (command.kind === "reject") {
+      return this.runtime.runs.reject({
+        ownerUserId, threadId, workingDirectory, toolCallId: command.toolCallId, reason: command.reason,
+      });
+    }
+
+    await this.reloadExternalTools(ownerUserId);
+    const { db } = this.context;
+    const before = db.getAgentThreadDetail(ownerUserId, threadId);
+    const registry = registryForScope(this.runtime.registry, before.thread.enabledSkills);
+    const { messages: history, summary } = assembleThreadContext({ messages: before.messages, summary: before.thread.summary });
+    const query = command.kind === "send" ? command.prompt : db.findActiveAgentRun(ownerUserId, threadId)?.intent;
+    const input = {
+      ownerUserId, threadId, registry, workingDirectory, history, assertOwner,
+      provider: () => createModelProvider({ context: this.context, assertOwner, query, summary, skills: registry.summaries() }),
+    };
+    if (command.kind === "send") return this.runtime.runs.start({ ...input, intent: command.prompt });
+    if (command.kind === "resume") return this.runtime.runs.resume(input);
+    return this.runtime.runs.approve({ ...input, toolCallId: command.toolCallId, scope: command.scope });
   }
 
   private compose(detail: AgentThreadDetail): AgentThreadWorkspace {
@@ -340,5 +311,3 @@ export class AgentWorkspaceService {
     });
   }
 }
-
-

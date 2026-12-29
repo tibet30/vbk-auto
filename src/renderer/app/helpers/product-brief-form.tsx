@@ -22,12 +22,14 @@ export function ProductBriefForm({ input, setInput, submitting, onCancel, onSubm
   const [documentVisited, setDocumentVisited] = useState(false);
   const switchMode = (next: ProductCreateMode) => { if (next === "document") setDocumentVisited(true); setMode(next); };
   const [fieldErrors, setFieldErrors] = useState<ProductBriefFieldErrors>({});
-  const [sourceIdea, setSourceIdea] = useState(input.userIdea ?? "");
-  const [result, setResult] = useState<ProductIdeaOptimizationResult | null>(null);
-  const [resultSource, setResultSource] = useState<OptimizationSource | null>(null);
+  const [sourceIdea, setSourceIdea] = useState(input.ideaOptimization?.originalIdea ?? input.userIdea ?? "");
+  const [result, setResult] = useState<ProductIdeaOptimizationResult | null>(input.ideaOptimization ?? null);
+  const [resultSource, setResultSource] = useState<OptimizationSource | null>(() => input.ideaOptimization ? {
+    destination: input.destination.trim(), days: input.days, productForm: input.productForm, userIdea: sourceIdea,
+  } : null);
   const [optimizing, setOptimizing] = useState(false);
   const [optimizationError, setOptimizationError] = useState<string | null>(null);
-  const [adopted, setAdopted] = useState(false);
+  const [adopted, setAdopted] = useState(Boolean(input.ideaOptimization));
   const ideaComposingRef = useRef(false);
   const requestSequence = useRef(0);
   useEffect(() => () => { requestSequence.current += 1; }, []);
@@ -39,9 +41,8 @@ export function ProductBriefForm({ input, setInput, submitting, onCancel, onSubm
     && Object.keys(validateProductBrief({ ...input, userIdea: sourceIdea }, { forIdeaOptimization: true })).length === 0;
 
   const updateBase = (field: ProductBriefField, next: CreateProductInput) => {
-    const reverted = adopted ? { ...next, userIdea: sourceIdea, ideaOptimization: undefined } : { ...next, ideaOptimization: undefined };
     if (adopted) setAdopted(false);
-    setInput(reverted);
+    setInput({ ...next, userIdea: sourceIdea, ideaOptimization: undefined });
     if (fieldErrors[field]) setFieldErrors((current) => ({ ...current, [field]: undefined }));
   };
   const updateSourceIdea = (userIdea: string) => {
@@ -80,7 +81,11 @@ export function ProductBriefForm({ input, setInput, submitting, onCancel, onSubm
   const needsSmallGroupChoice = requiresOperatorSmallGroup(input.productForm);
   const [smallGroup, setSmallGroup] = useState(false);
   const submit = () => {
-    const next = { ...input, operatorSplitGroup: needsSmallGroupChoice ? smallGroup : undefined };
+    const next: CreateProductInput = {
+      ...input, ideaSource: "manual", operatorSplitGroup: needsSmallGroupChoice ? smallGroup : undefined,
+      userIdea: adopted ? input.userIdea : sourceIdea,
+      ideaOptimization: adopted ? input.ideaOptimization : undefined,
+    };
     const errors = validateProductBrief(next);
     setFieldErrors(errors);
     if (Object.keys(errors).length === 0) onSubmit(next);

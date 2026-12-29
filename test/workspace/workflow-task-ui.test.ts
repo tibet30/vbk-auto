@@ -1,3 +1,4 @@
+// 核对任务中心、工作区与创建入口的状态展示及调度边界。
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";
@@ -97,9 +98,14 @@ test("一键创建进入 Agent 工作区，并先建任务记录再启动 Agent"
   const ipc = read("src/main/ipc/remote-product-ipc.ts");
   assert.match(action, /setStage\("review"\)/);
   assert.match(action, /setView\("workspace"\)/);
-  const createTask = ipc.indexOf("db.createWorkflowTask(initialProduct.id, initialProduct.name)");
-  const startAgent = ipc.indexOf("context.agentCore.send(initialProduct.id");
-  assert.ok(createTask >= 0 && startAgent > createTask, "必须先建立任务中心记录，再启动 Agent");
+  assert.match(ipc, /await context\.enqueueProductTask\(product\)/);
+  const storage = read("src/main/infrastructure/local-product-service.ts");
+  assert.match(storage, /runProductTransaction\([\s\S]*?createWorkflowTask\(draft\.id, draft\.name\)/);
+  const scheduler = read("src/main/application/product-task-scheduler.ts");
+  const readTask = scheduler.indexOf("db.latestWorkflowTaskForProduct(product.id)");
+  const startAgent = scheduler.indexOf("agent.send(product.id, PRODUCT_PREPARATION_INSTRUCTION)");
+  assert.ok(readTask >= 0 && startAgent > readTask, "必须先回读建档事务中的任务，再启动 Agent");
+  assert.doesNotMatch(scheduler, /db\.createWorkflowTask\(/);
   assert.doesNotMatch(ipc, /await runAutoConfirmedCreation/);
 });
 
@@ -107,11 +113,11 @@ test("任务中心续跑委托 Agent 调度外观，不再使用一键创建循�
   const ipc = read("src/main/ipc/remote-product-ipc.ts");
   const scheduler = read("src/main/application/product-task-scheduler.ts");
   const handler = ipc.slice(ipc.indexOf('ipcMain.handle("workflowTasks:resume"'), ipc.indexOf('ipcMain.handle("products:create"'));
-  assert.match(handler, /context\.resumeProductTask\(id, mode\)/);
+  assert.match(handler, /context\.resumeProductTask\(id, mode, assertAccess\)/);
   assert.match(scheduler, /deps\.agent\.resume\(task\.localProductId\)/);
   assert.match(scheduler, /deps\.agent\.send\(/);
   assert.doesNotMatch(scheduler, /runAutoConfirmedCreation/);
-  assert.match(scheduler, /mode === 'from_start' && product\?\.productId/);
+  assert.match(scheduler, /if \(!product\) throw[\s\S]*mode === 'from_start' && product\.productId/);
   assert.match(scheduler, /产品已进入 VBK 录入，不能从头重新规划/);
 });
 

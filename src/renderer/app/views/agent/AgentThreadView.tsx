@@ -1,3 +1,4 @@
+// 展示智能体任务、可用技能和运行反馈，在等待决策时保留输入草稿。
 import React from "react";
 import { ArrowUp, Brain, CircleAlert, FolderOpen, LoaderCircle, MessageSquareText } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -52,9 +53,11 @@ export function AgentThreadView({
     }
   };
 
+  const blocked = pending || sending || Boolean(detail.runtime.run
+    && ["queued", "running", "waiting_approval", "uncertain", "needs_attention"].includes(detail.runtime.run.status));
   const submit = () => {
     const value = content.trim();
-    if (!value || sending) return;
+    if (!value || blocked) return;
     setContent("");
     onSend(value);
   };
@@ -129,12 +132,12 @@ export function AgentThreadView({
             value={content}
             onChange={(event) => setContent(event.target.value)}
             onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); submit(); }
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); }
             }}
             placeholder="继续补充要求…"
             aria-label="继续任务"
           />
-          <button type="button" onClick={submit} disabled={!content.trim() || sending} aria-label="发送">
+          <button type="button" onClick={submit} disabled={!content.trim() || blocked} aria-label="发送">
             <ArrowUp size={16} />
           </button>
         </div>
@@ -172,8 +175,11 @@ function compactPath(value: string): string {
 }
 
 function threadState(detail: AgentThreadWorkspace): string {
-  if (detail.thread.status === "running") return "正在处理";
-  if (detail.thread.status === "needs_attention") return "需要处理 · 可继续发送消息重试";
+  const status = detail.runtime.run?.status;
+  if (status === "uncertain") return "请先在运行面板核查动作结果";
+  if (status === "waiting_approval") return "请先批准或拒绝待审批动作";
+  if (status === "needs_attention") return "请在运行面板点击「继续运行」";
+  if (status === "queued" || status === "running") return "正在处理";
   if (detail.thread.summary) return `${detail.thread.messageCount} 条记录 · 已启用上下文压缩`;
   return `${detail.thread.messageCount} 条记录`;
 }

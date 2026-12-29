@@ -10,10 +10,15 @@ import { toUserMemory, type MaintenanceRow, type MemoryRow } from "./types.js";
 import { createMemoryState } from "./state.js";
 import { now } from "../types.js";
 
+export interface MemoryQuery extends MemoryFilter {
+  kind?: UserMemory["kind"];
+  preferredTopics?: readonly string[];
+}
+
 export function listUserMemories(
   db: Database.Database,
   ownerUserId: number,
-  filter: MemoryFilter,
+  filter: MemoryQuery,
 ): UserMemory[] {
   const limit = Math.min(filter.limit ?? 20, 200);
   const offset = Math.max(filter.offset ?? 0, 0);
@@ -30,22 +35,30 @@ export function listUserMemories(
     values.push(filter.scopeKey);
   }
 
-  if (!includeInactive) {
-    where.push("status IN ('active','pending')");
-  } else if (filter.status?.length) {
+  if (filter.kind) {
+    where.push("kind=?");
+    values.push(filter.kind);
+  }
+  if (filter.status?.length) {
     const placeholders = filter.status.map(() => "?").join(",");
     where.push(`status IN (${placeholders})`);
     values.push(...filter.status);
+  } else if (!includeInactive) {
+    where.push("status IN ('active','pending')");
   }
 
-  const orderBy = filter.order === "evidence"
-    ? "ORDER BY last_evidence_at DESC, updated_at DESC"
-    : "ORDER BY updated_at DESC, id DESC";
+  const order = [];
+  if (filter.preferredTopics?.length) {
+    order.push(`topic IN (${filter.preferredTopics.map(() => "?").join(",")}) DESC`);
+    values.push(...filter.preferredTopics);
+  }
+  if (filter.order === "evidence") order.push("last_evidence_at DESC");
+  order.push("updated_at DESC", "rowid DESC");
 
   const rows = db.prepare(`
     SELECT * FROM user_memories
     WHERE ${where.join(" AND ")}
-    ${orderBy}
+    ORDER BY ${order.join(", ")}
     LIMIT ? OFFSET ?
   `).all(...values, limit, offset) as MemoryRow[];
 

@@ -1,3 +1,5 @@
+// 从用户原始行程和后续修改提取逐日路线及行政地点核验依据。
+import { withoutRouteMemoryTail } from './explicit-memory-request.js';
 import { ROUTE_DAY_MARKER } from './route-requirement-context.js';
 import { constraintUserIdea } from './product-idea-optimization.js';
 type Json = Record<string, any>;
@@ -24,7 +26,7 @@ export function routeLocationKey(product: Json, day: Json): string {
 }
 
 function dailyRoute(input: string, day: number): string | undefined {
-  const raw = input.replace(/\\[nr]/gu, '\n');
+  const raw = withoutRouteMemoryTail(input.replace(/\\[nr]/gu, '\n'));
   const marker = /(?:D(?:ay)?\s*([0-9一二三四五六七八九十]+)\s*(?:天|日)?|第\s*([0-9一二三四五六七八九十]+)\s*天|(?:^|\n)\s*(\d+)\s*[-、:：.])/giu;
   const matches = [...raw.matchAll(marker)];
   const index = matches.findIndex(match => dayNumber(match[1] ?? match[2] ?? match[3]) === day);

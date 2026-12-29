@@ -24,6 +24,7 @@ export interface CreateProductInput {
   operatorSplitGroup?: boolean;
   productForm: import("../product-form.js").ProductForm;
   userIdea?: string;
+  ideaSource?: "manual" | "document";
   ideaOptimization?: ProductIdeaOptimizationReceipt;
   autoConfirm?: boolean;
 }

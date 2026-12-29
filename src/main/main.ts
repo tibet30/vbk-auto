@@ -39,6 +39,7 @@ import { createVbkBindingBootstrap } from "./infrastructure/vbk-binding-bootstra
 import { captureRuntimeLog, setOperationLogDb } from "./operations/operation-log-store.js";
 import { createRuntimeLogCapture } from "../shared/log-redaction.js";
 import { MemoryService } from "./memory/memory-service.js";
+import { CloudMemoryService } from "./memory/cloud-service.js";
 import {
   createMainAiRuntime,
   createProviderIdDetector,
@@ -234,10 +235,9 @@ app.whenReady().then(async () => {
     getWindow: () => window,
     onQuitAndInstall: () => { isQuittingForUpdate = true; },
   });
-  const memoryService = new MemoryService({
-    db,
-    getOwnerUserId: vbkBindings.getExtensionUserId,
-  });
+  const cloud = safeDevelopmentStartup ? undefined : new CloudMemoryService(db, appAuthStore);
+  const memoryService = new MemoryService({ db, getOwnerUserId: vbkBindings.getExtensionUserId, cloud });
+  if (cloud) app.once("before-quit", cloud.start());
   // 安装只读事件转发器，持久化观察在写入提交处执行
   installProductEmitter();
   if (!safeDevelopmentStartup) {
@@ -293,11 +293,12 @@ app.whenReady().then(async () => {
   });
   context.enqueueProductTask = (product) => productTaskScheduler.enqueue(product);
   context.abandonProductTask = (taskId) => productTaskScheduler.abandon(taskId);
-  context.resumeProductTask = (taskId, mode) => productTaskScheduler.resume(taskId, mode);
+  context.resumeProductTask = (taskId, mode, assertAccess) => productTaskScheduler.resume(taskId, mode, assertAccess);
   registerMainIpc(context, appAuth, updateService, {
     onAuthenticated: async (user, source) => {
       if (safeDevelopmentStartup && source === "status") return;
       syncCopyRules();
+      cloud?.background();
       await vbkBindings.onAuthenticated(user, source);
     },
   }, () => appAuthStoreRef);

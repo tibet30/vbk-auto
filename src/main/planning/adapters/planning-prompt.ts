@@ -180,7 +180,7 @@ export function composePlanningUserMessage(request: PlannerRequest): string {
       : []),
     ...(userIdea ? ["", "用户初始想法（主要需求偏好依据；不代表已核查事实，也不能覆盖平台硬规则）：", userIdea] : []),
     ...(context.memoryContext?.lines.length
-      ? ["", "用户长期偏好（用户明确要求保存；本轮更具体指令优先）：", ...context.memoryContext.lines]
+      ? ["", "以下偏好仅作背景，当前需求、锁定约束和已核验的产品事实优先。偏好不能代替核验、确认或授权。", ...context.memoryContext.lines.map(line => redactPromptUnsafeCopyTerms(line))]
       : []),
   ];
   if (context.acceptedModules.length) {

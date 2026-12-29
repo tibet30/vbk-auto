@@ -1,4 +1,6 @@
-/** Parse user text for explicit, durable memory requests. */
+// 只提取用户明确要求记住的偏好片段，复用日志脱敏规则识别敏感内容。
+import { redactLogString } from "../../shared/log-redaction.js";
+import { EXPLICIT_MEMORY_REQUEST } from "../../shared/explicit-memory-request.js";
 
 export interface MemoryIntent {
   shouldCapture: true;
@@ -7,7 +9,7 @@ export interface MemoryIntent {
   content: string;
   conditions: string[];
   raw: string;
-  note?: string;
+  localOnly: boolean;
 }
 
 export interface MemoryIntentRejected {
@@ -19,22 +21,21 @@ export interface MemoryIntentRejected {
 export type ParsedMemoryIntent = MemoryIntent | MemoryIntentRejected;
 
 const SENSITIVE_PATTERNS = [
-  /密码|口令|验证码|token|secret|api[_-]?key|密钥|私钥/i,
+  /密码|口令|验证码|token|secret|api[\s_-]?key|password|passwd|cookie|bearer|密钥|私钥/i,
   /身份证|护照|银行卡|信用卡|CVV|银行卡号|证件/i,
+  /(?:^|\D)(?:1[3-9]\d{9}|[1-9]\d{16}[\dXx])(?:$|\D)/u,
   /手机号|电话号码|微信号|微信|支付宝|支付码|账户|账单/i,
 ];
 
-const EXPLICIT_PATTERNS = [
-  /(?:^|[\s,，。;；!?！？:：])(?:请\s*)?(?:你|你们)?(?:以后都?|今后都?|以后就?)?(?:帮我)?\s*(?:记住|记下)\s*[,，:：]?(.+)$/u,
-  /(?:^|[\s,，。;；!?！？:：])(?:请\s*)?(?:你|你们)?\s*(?:以后|以后默认|以后就)\s*(?:都|默认)?\s*记住\s*[,，:：]?(.+)$/u,
-  /(?:^|[\s,，。;；!?！？:：])(?:请)?\s*我\s*(?:想|希望)\s*(?:以后\s*)?(?:都)?记住\s*[,，:：]?(.+)$/u,
-  /^记下\s*(.+)$/u,
-  /^记住\s*(.+)$/u,
-];
+export function sensitiveMemoryText(text: string): boolean {
+  return SENSITIVE_PATTERNS.some(pattern => pattern.test(text)) || redactLogString(text) !== text;
+}
+
+const LOCAL_ONLY = /(?:本|这个|当前|这次|该)(?:产品|方案|任务|对话|行程|路线|线路)|这条线路|这次|本次|仅限本|这趟/u;
 
 const TOPIC_PATTERNS: Array<[RegExp, string]> = [
   [/酒店|星级|客栈|民宿|住宿|房型/u, "hotel"],
-  [/文案|话术|语气|口吻|风格|表达/u, "copywriting"],
+  [/文案|标题|推荐语|话术|语气|口吻|风格|表达/u, "copywriting"],
   [/行程|景点|游玩|路线|节奏|自由活动/u, "itinerary"],
   [/用车|车辆|专车|交通|接送/u, "transport"],
   [/价格|成本|报价|预算|毛利/u, "pricing"],
@@ -51,16 +52,8 @@ function normalizeMemoryText(value: string): string {
   return value.replace(/\s+/g, " ").replace(/^[,，。;；:：\s]+|[,，。;；\s]+$/gu, "").trim();
 }
 
-function extractExplicitContent(input: string): string | null {
-  for (const pattern of EXPLICIT_PATTERNS) {
-    const match = input.match(pattern);
-    if (match?.[1]) return normalizeMemoryText(match[1]);
-  }
-  return null;
-}
-
-function classifyTopic(content: string): string {
-  return TOPIC_PATTERNS.find(([pattern]) => pattern.test(content))?.[1] ?? "general";
+export function memoryTopics(text: string): string[] {
+  return TOPIC_PATTERNS.filter(([pattern]) => pattern.test(text)).map(([, topic]) => topic);
 }
 
 function classifyPreferenceKey(content: string): string | undefined {
@@ -79,17 +72,22 @@ export function parseExplicitMemoryIntent(message: string): ParsedMemoryIntent {
   const raw = String(message ?? "").trim();
   if (!raw) return { shouldCapture: false, reason: "empty", raw };
 
-  const content = extractExplicitContent(raw);
+  const match = EXPLICIT_MEMORY_REQUEST.exec(raw);
+  const content = normalizeMemoryText(match?.[1] ?? "");
   if (!content) return { shouldCapture: false, reason: "no-explicit-memory-intent", raw };
+  if (/^(?:了|吗|没|过|什么|哪些)|(?:了吗|了没|吗|没有)$/u.test(content)) {
+    return { shouldCapture: false, reason: "not-a-request", raw };
+  }
   if (content.length < 2) return { shouldCapture: false, reason: "too-short", raw };
   if (content.length > 1000) return { shouldCapture: false, reason: "too-long", raw };
-  if (SENSITIVE_PATTERNS.some((pattern) => pattern.test(content))) {
+  if (sensitiveMemoryText(content)) {
     return { shouldCapture: false, reason: "sensitive-memory-blocked", raw };
   }
 
   return {
     shouldCapture: true,
-    topic: classifyTopic(content),
+    topic: memoryTopics(content)[0] ?? "general",
+    localOnly: LOCAL_ONLY.test(content) || LOCAL_ONLY.test(raw.slice(0, match?.index).split(/[。；;！!？?\n]/u).at(-1) ?? ""),
     preferenceKey: classifyPreferenceKey(content),
     content,
     conditions: extractConditions(content),

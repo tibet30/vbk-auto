@@ -53,7 +53,7 @@ test('手工创建的拼小团设置横跨三项基础字段，切换模式后�
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await create.click();
     assert.deepEqual(await page.evaluate(() => Reflect.get(window, 'created')),
-      { destination: '成都', productForm: 'groupTour', days: 4, userIdea: '前往毕棚沟和达古冰川。', operatorSplitGroup: true, ideaOptimization: undefined });
+      { destination: '成都', productForm: 'groupTour', days: 4, ideaSource: 'manual', userIdea: '前往毕棚沟和达古冰川。', operatorSplitGroup: true, ideaOptimization: undefined });
   } finally { await browser.close(); await server.close(); }
 });
 
@@ -89,7 +89,7 @@ test('上传文档后多轮讨论，修改并确认信息后才创建产品', as
     await page.getByLabel('我已核对以上创建信息').check();
     await page.getByRole('button', { name: '确认并创建' }).click();
     const created = await page.evaluate(() => (window as any).created);
-    assert.deepEqual(created, { destination: '重庆', productForm: 'groupTour', days: 2, userIdea: '第一天三峡之巅；第二天巫峡', operatorSplitGroup: false });
+    assert.deepEqual(created, { destination: '重庆', productForm: 'groupTour', days: 2, ideaSource: 'document', userIdea: '第一天三峡之巅；第二天巫峡', operatorSplitGroup: false });
     await page.setViewportSize({ width: 390, height: 900 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     assert.deepEqual(errors, []);

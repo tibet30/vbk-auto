@@ -38,7 +38,12 @@ test("桌面使用授权覆盖继续规划、生成封面、通用智能体与�
         if (!allowed) throw new Error("未获桌面授权");
       },
     },
-    db: { getProduct: () => ({ id }) },
+    getExtensionUserId: () => 42,
+    db: {
+      getProduct: () => ({ id }),
+      getWorkflowTask: () => ({ id, localProductId: id }),
+      readLocalProductState: () => ({ ownerUserId: 42 }),
+    },
     agentCore: { resume: action("agent.resume"), send: action("agent.send"), pause: action("agent.pause"), get: action("agent.get") },
     resumeProductTask: action("tasks.resume"),
     automation: { executeApprovedWorkflow: action("automation.execute") },

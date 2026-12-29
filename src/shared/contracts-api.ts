@@ -1,4 +1,5 @@
 // 声明渲染进程可用的主进程 API 契约。
+import type { CloudMemoryCommand, CloudMemoryView } from "./contracts-cloud-memory.js";
 import type {
   CreateProductInput, ProductDetail, ProductReadiness,
   ProductSummary, ProductWorkflowTask, ManualReviewFieldInput,
@@ -203,14 +204,15 @@ export interface VbkApi {
     status(): Promise<TibetServiceStatusSummary>;
   };
   memory: {
+    cloud(command: CloudMemoryCommand): Promise<CloudMemoryView>;
     saveExplicit(localProductId: string, input: Omit<MemoryInput, "ownerUserId" | "kind">): Promise<MemorySaveResult>;
-    list(localProductId: string, filter?: MemoryFilter): Promise<UserMemory[]>;
+    list(localProductId: string | null, filter?: MemoryFilter): Promise<UserMemory[]>;
     get(localProductId: string, id: string): Promise<UserMemory | undefined>;
-    update(localProductId: string, id: string, patch: MemoryPatch): Promise<UserMemory>;
-    disable(localProductId: string, id: string): Promise<UserMemory>;
-    delete(localProductId: string, id: string): Promise<void>;
+    update(localProductId: string | null, id: string, patch: MemoryPatch): Promise<UserMemory>;
+    disable(localProductId: string | null, id: string): Promise<UserMemory>;
+    delete(localProductId: string | null, id: string): Promise<void>;
     maintenance(localProductId: string): Promise<MemoryMaintenanceResult>;
-    settings(localProductId: string, settings?: MemoryMaintenanceSettings): Promise<MemoryMaintenanceState>;
+    settings(localProductId: string | null, settings?: MemoryMaintenanceSettings): Promise<MemoryMaintenanceState>;
   };
 }
 

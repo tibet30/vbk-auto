@@ -1,3 +1,4 @@
+// 验证通用智能体的摘要边界、对话预算和原始消息保留。
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentThreadMessage } from "../../src/shared/contracts-agent-workspace.js";
@@ -39,5 +40,19 @@ test("上下文组装遵守预算并至少保留最近四条", () => {
   assert.ok(context.messages.length >= 4);
   assert.ok(context.messages.length < 24);
   assert.equal("id" in context.messages[0], false, "模型上下文不能暴露存储主键");
+});
+
+test("消息条数未达上限但预算不足时，摘要紧接本轮保留的原文", () => {
+  const source = messages(12).map(message => ({ ...message, content: message.content + "旅".repeat(260) }));
+  const context = assembleThreadContext({ messages: source, tokenBudget: 1_300 });
+  const split = source.length - context.messages.length;
+  assert.ok(split > 0);
+  assert.equal(context.summary?.coveredMessageCount, split);
+  assert.ok(context.summary?.text.includes(`第 ${split} 条消息`));
+  assert.ok(!context.summary?.text.includes(`第 ${split + 1} 条消息`));
+  assert.equal(context.messages[0].content, source[split].content);
+  assert.ok(context.estimatedTokens <= 1_300);
+  const next = assembleThreadContext({ messages: source, summary: context.summary, tokenBudget: 1_300 });
+  assert.deepEqual(next, context);
 });
 

@@ -1,9 +1,9 @@
 /**
  * 记忆 CRUD 写入：save / update / disable / delete。
  *
- *   - saveUserMemory：去重 + upsert；同 (scope, kind='explicit', topic, content) 已存在 → 跳过 / 重激活；
+ *   - saveUserMemory：去重 + upsert；同 (scope, kind, topic, content) 已存在 → 跳过 / 重激活；
  *   - updateUserMemory：基于 patch 增量写；revision 自增；
- *   - disableUserMemory：status='inactive'，并清 conditions；
+ *   - disableUserMemory：status='inactive'，保留适用条件；
  *   - deleteUserMemory：删记忆行 + 关联 evidence 行。
  *
  * 读操作见 ./list.ts；evidence 写入见 ./evidence.ts。
@@ -17,6 +17,10 @@ import { getUserMemory } from "./list.js";
 import { addMemoryEvidence } from "./evidence.js";
 
 export function saveUserMemory(db: Database.Database, input: MemoryInput): MemorySaveResult {
+  return db.transaction(() => persistMemory(db, input))();
+}
+
+function persistMemory(db: Database.Database, input: MemoryInput): MemorySaveResult {
   const timestamp = now();
   const scopeType: UserMemoryScopeType = input.scopeType ?? "global";
   const scopeKey = input.scopeKey ?? "global";
@@ -24,13 +28,13 @@ export function saveUserMemory(db: Database.Database, input: MemoryInput): Memor
 
   const existing = db.prepare(`
     SELECT id, status FROM user_memories
-    WHERE owner_user_id=? AND scope_type=? AND scope_key=? AND kind='explicit' AND topic=? AND content=?
+    WHERE owner_user_id=? AND scope_type=? AND scope_key=? AND kind=? AND topic=? AND content=?
     LIMIT 1
-  `).get(input.ownerUserId, scopeType, scopeKey, input.topic, input.content) as { id: string; status: string } | undefined;
+  `).get(input.ownerUserId, scopeType, scopeKey, input.kind, input.topic, input.content) as { id: string; status: string } | undefined;
 
   if (existing) {
-    if (existing.status === "inactive" || existing.status === "archived" || existing.status === "superseded") {
-      db.prepare("UPDATE user_memories SET status='active', updated_at=?, revision=revision+1 WHERE id=? AND owner_user_id=?")
+    if (status === "active" && existing.status !== "active") {
+      db.prepare("UPDATE user_memories SET status='active', superseded_by=NULL, updated_at=?, revision=revision+1 WHERE id=? AND owner_user_id=?")
         .run(timestamp, existing.id, input.ownerUserId);
       return { inserted: false, note: "resume-old-memory", memory: getUserMemory(db, input.ownerUserId, existing.id)!, existed: true };
     }
@@ -115,7 +119,7 @@ export function updateUserMemory(
 }
 
 export function disableUserMemory(db: Database.Database, ownerUserId: number, id: string): UserMemory {
-  return updateUserMemory(db, ownerUserId, id, { status: "inactive", conditions: [] });
+  return updateUserMemory(db, ownerUserId, id, { status: "inactive" });
 }
 
 export function deleteUserMemory(db: Database.Database, ownerUserId: number, id: string): void {

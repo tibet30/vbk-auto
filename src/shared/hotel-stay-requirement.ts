@@ -1,3 +1,5 @@
+// 根据用户逐晚行程与住宿事实解析具体落点和行政城市。
+import { withoutRouteMemoryTail } from "./explicit-memory-request.js";
 import { hotelLocationFromHotelText, toWritableAdministrativeCityName } from "./region-overrides.js";
 import { toPlatformShortLocationName } from "./location-short-name.js";
 import { constraintUserIdea } from "./product-idea-optimization.js";
@@ -29,7 +31,7 @@ const object = (value: unknown): Json => value && typeof value === "object" && !
 /** 用户逐日住宿地点优先于解析器选中的酒店名称，重试不能扩大到整个县。 */
 export function hotelStayRequirement(product: Json, day: Json): HotelStayRequirement | undefined {
   const brief = constraintUserIdea(product.basicInfo);
-  const line = originalDaySection(brief, Number(day.day));
+  const line = originalDaySection(withoutRouteMemoryTail(brief), Number(day.day));
   const segments = line?.replace(/^\s*(?:D|第)?\d+(?:天|日)?\s*[-、.:：\s]/iu, "").split(/-+|→|—|>/u) ?? [];
   const stay = [...segments].reverse().find(segment => /(?:宿|住|住宿)/u.test(segment) && !/不住|无住宿|无需住宿/u.test(segment));
   const nightlyClauses = [...brief.matchAll(new RegExp(`第\\s*${day.day}\\s*晚([^。；;\\n，,]*)`, "gu"))].map(match => match[1]!);

@@ -19,6 +19,7 @@ export interface UserMemoryEvidence {
 }
 
 export interface UserMemory {
+  redacted?: boolean;
   id: string;
   ownerUserId: number;
   scopeType: UserMemoryScopeType;

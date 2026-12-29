@@ -1,3 +1,4 @@
+// 验证任务中心首次调度、恢复和终态保护。
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ProductTaskScheduler } from '../../src/main/application/product-task-scheduler.js';
@@ -12,7 +13,7 @@ function fixture(status: ProductWorkflowTask['status'] = 'needs_attention') {
   let productId: string | undefined;
   const db = {
     getWorkflowTask: () => task, listWorkflowTasks: () => [task], getProduct: () => ({ productId }),
-    createWorkflowTask: () => { task = { ...task, status: 'queued' }; return task; },
+    latestWorkflowTaskForProduct: () => task,
     abandonWorkflowTask: () => { task = { ...task, status: 'abandoned' }; return task; },
     updateWorkflowTask: (_id: string, patch: Partial<ProductWorkflowTask>) => { task = { ...task, ...patch }; return task; },
   };
@@ -26,13 +27,24 @@ function fixture(status: ProductWorkflowTask['status'] = 'needs_attention') {
     setProductId: (id: string) => { productId = id; } };
 }
 
-test('enqueue returns queued immediately and sends only an approval-gated Agent intent', async () => {
-  const f = fixture();
-  assert.equal(f.scheduler.enqueue({ id: 'product', name: '产品' } as never).status, 'queued');
-  assert.equal(f.calls.length, 0);
-  await new Promise(resolve => setImmediate(resolve));
+test('首次派发使用建档时持久化的任务，禁止重复创建任务', async () => {
+  const f = fixture('queued');
+  const started = f.scheduler.enqueue({ id: 'product', name: '产品', workflowTask: f.task() } as never);
+  assert.equal(f.task().status, 'queued');
+  assert.equal((await started).id, f.task().id);
   assert.equal(f.calls.length, 1);
   assert.match(f.calls[0]!, /明确审批/);
+});
+
+test('首次派发拒绝缺失、过期或不再排队的任务，不能替旧任务重新执行', async () => {
+  const f = fixture('queued');
+  for (const workflowTask of [undefined, { id: 'other' }]) {
+    await assert.rejects(f.scheduler.enqueue({ id: 'product', workflowTask } as never), /初始规划任务/);
+  }
+  assert.deepEqual(f.calls, []);
+  const active = fixture('running');
+  await assert.rejects(active.scheduler.enqueue({ id: 'product', workflowTask: active.task() } as never), /状态已变化/);
+  assert.deepEqual(active.calls, []);
 });
 
 test('resume uses durable Agent and structured retry mode regardless of message', async () => {
@@ -40,6 +52,26 @@ test('resume uses durable Agent and structured retry mode regardless of message'
   await f.scheduler.resume('task', 'from_error');
   assert.deepEqual(f.calls, ['resume']);
   assert.equal(f.task().retryMode, 'from_error');
+});
+
+test('读取 Agent 快照期间废弃任务，迟到的重试不能再派发规划', async () => {
+  const f = fixture();
+  f.setSnapshot({ localProductId: 'product', run: null, events: [] });
+  const pending = f.scheduler.resume('task', 'from_error');
+  await f.scheduler.abandon('task');
+  await assert.rejects(pending, /只有需要处理|状态已变化/);
+  assert.deepEqual(f.calls, ['abandon']);
+  assert.equal(f.task().status, 'abandoned');
+});
+
+test('重复点击重试只派发一次，结束后再次失败仍能从错误处继续', async () => {
+  const f = fixture();
+  const first = f.scheduler.resume('task', 'from_error');
+  await assert.rejects(f.scheduler.resume('task', 'from_error'), /正在重试/);
+  await first;
+  assert.deepEqual(f.calls, ['resume']);
+  await f.scheduler.resume('task', 'from_error');
+  assert.deepEqual(f.calls, ['resume', 'resume']);
 });
 
 test('from-start cannot replay a platform-bound product', async () => {
@@ -75,4 +107,14 @@ test('startup does not create a new Agent run for a queued orphan', async () => 
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.task().status, 'needs_attention');
   assert.deepEqual(f.calls, []);
+});
+
+test('启动恢复读取快照时永久废弃任务，迟到的恢复不再启动 Agent', async () => {
+  const f = fixture('queued');
+  f.setSnapshot({ localProductId: 'product', run: { id: 'initial', status: 'running', createdAt: 'a', updatedAt: 'b' }, events: [] });
+  f.scheduler.resumeQueued();
+  await f.scheduler.abandon('task');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.task().status, 'abandoned');
+  assert.deepEqual(f.calls, ['abandon']);
 });

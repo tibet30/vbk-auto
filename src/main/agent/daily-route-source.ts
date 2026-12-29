@@ -1,3 +1,5 @@
+// 从运营要求分离每日路线、附加偏好和规划控制语句。
+import { withoutRouteMemoryTail } from "../../shared/explicit-memory-request.js";
 import { daySections } from "../planning/day-sections.js";
 
 export interface DailyRouteSource {
@@ -11,7 +13,8 @@ export interface DailyRouteSource {
  * 保证「送给 AI 的文本」与「校验 AI 输出所依据的文本」完全一致。
  */
 export function dailyRouteSources(textValue: string): DailyRouteSource[] {
-  const routeText = textValue.replace(/\\[nr]/gu, "\n").replace(/(?:^|[\n\r])\s*(?:住宿与商业配置|住宿配置|商业配置|录入配置|(?:已确认的?)?住宿(?:要求|安排)|已确认的?业务要求)[:：][\s\S]*$/u, "");
+  const routeText = withoutRouteMemoryTail(textValue.replace(/\\[nr]/gu, "\n"))
+    .replace(/(?:^|[\n\r])\s*(?:住宿与商业配置|住宿配置|商业配置|录入配置|(?:已确认的?)?住宿(?:要求|安排)|已确认的?业务要求)[:：][\s\S]*$/u, "");
   // 逐日切分收敛在 day-sections：段首天头与段尾下一行的【】都不进正文。
   const sections = daySections(routeText);
   if (sections.length) {

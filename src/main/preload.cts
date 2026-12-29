@@ -163,6 +163,7 @@ const api: VbkApi = {
     acceptItineraryAndRerunCompletion: (localProductId) => ipcRenderer.invoke("planning:acceptItineraryAndRerunCompletion", localProductId),
   },
   memory: {
+    cloud: (command) => ipcRenderer.invoke("memory:cloud", command),
     saveExplicit: (localProductId, input) => ipcRenderer.invoke("memory:saveExplicit", localProductId, input),
     list: (localProductId, filter) => ipcRenderer.invoke("memory:list", localProductId, filter),
     get: (localProductId, id) => ipcRenderer.invoke("memory:get", localProductId, id),

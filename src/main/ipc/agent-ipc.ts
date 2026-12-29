@@ -27,31 +27,15 @@ export function registerAgentIpc(context: MainIpcContext): void {
     .then((snapshot) => agentHistoryPage(snapshot.events, page)));
   ipcMain.handle("agent:send", async (_event, localProductId: string, content: string) => {
     await context.desktopAccess.assertAllowed("与 AI 继续对话");
-    context.memoryService?.captureExplicitFromUserMessage(content, {
-      localProductId,
-      sourceKind: "agent:user",
-    });
     return agent().send(localProductId, content).then(emit);
   });
   ipcMain.handle("agent:repairIllegalKeywords", async (_event, localProductId: string, input: AgentIllegalKeywordRepairInput) => {
     await context.desktopAccess.assertAllowed("让 AI 修复违规词");
     const request = normaliseIllegalKeywordRepairInput(input);
-    context.memoryService?.captureExplicitFromUserMessage(request.content, {
-      localProductId,
-      sourceKind: "agent:user",
-    });
     return agent().repairIllegalKeywords(localProductId, request).then(emit);
   });
   ipcMain.handle("agent:respond", async (_event, localProductId: string, response: AgentInputResponse) => {
     await context.desktopAccess.assertAllowed("回复 AI 的补充提问");
-    for (const value of Object.values(response.answers)) {
-      const text = Array.isArray(value) ? value.join("\n") : value;
-      context.memoryService?.captureExplicitFromUserMessage(text, {
-        localProductId,
-        sourceKind: "agent:response",
-        sourceEventId: response.requestId,
-      });
-    }
     return agent().respond(localProductId, response).then(emit);
   });
   ipcMain.handle("agent:createTrafficChildren", async (_event, id: string, routeReviewAuthorized: boolean) => {

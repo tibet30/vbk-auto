@@ -85,6 +85,11 @@ export async function respondCommand(c: AgentCommandContext, id: string, respons
       || request.id !== response.requestId || !validateAnswers(request, response.answers)) return snapshot;
     const riskDecision = domesticShortPoiRiskDecision(request, response.answers);
     const resolved = resolveSelectedAnswers(request, response.answers);
+    const saveResponse = () => {
+      const saved = c.snapshots.save(snapshot);
+      for (const text of resolved.userTexts) c.deps.onUserTextSaved?.(id, text, request.id);
+      return saved;
+    };
     if (riskDecision?.action === "keep") {
       snapshot.pendingInput = undefined;
       const toolCallId = c.snapshots.pendingCallId(snapshot, "input_request", request.id);
@@ -93,7 +98,7 @@ export async function respondCommand(c: AgentCommandContext, id: string, respons
       if (toolCallId) c.snapshots.result(snapshot, toolCallId, JSON.stringify(resolvedAnswers), { requestId: request.id, answers, resolvedAnswers });
       c.snapshots.event(snapshot, "user", `用户回答：${JSON.stringify(resolvedAnswers)}`, { requestId: request.id, answers, resolvedAnswers });
       c.snapshots.pause(snapshot, `已按你的选择保留「${riskDecision.poiName}」，自动录入保持停止。`);
-      return c.snapshots.save(snapshot);
+      return saveResponse();
     }
     const changed = await c.deps.prepareUserInstruction?.(id, resolved.instruction, {
       selectedLabels: resolved.selectedLabels,
@@ -109,7 +114,7 @@ export async function respondCommand(c: AgentCommandContext, id: string, respons
     c.snapshots.event(snapshot, "user", `用户回答：${JSON.stringify(resolvedAnswers)}`, { requestId: request.id, answers, resolvedAnswers });
     if (riskDecision?.action === "remove" && !changed) {
       c.snapshots.pause(snapshot, `未在当前行程找到可剔除的「${riskDecision.poiName}」绑定，自动录入保持停止。`);
-      return c.snapshots.save(snapshot);
+      return saveResponse();
     }
     if (riskDecision?.action === "remove") {
       const previousRunId = snapshot.run?.id;
@@ -131,12 +136,12 @@ export async function respondCommand(c: AgentCommandContext, id: string, respons
         poiName: riskDecision.poiName,
       });
       c.snapshots.running(snapshot);
-      const saved = c.snapshots.save(snapshot);
+      const saved = saveResponse();
       c.loop.schedule(id);
       return saved;
     }
     c.snapshots.running(snapshot);
-    const saved = c.snapshots.save(snapshot);
+    const saved = saveResponse();
     c.loop.schedule(id);
     return saved;
   });

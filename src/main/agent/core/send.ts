@@ -71,6 +71,7 @@ export async function sendCommand(c: AgentCommandContext, id: string, content: s
     if (snapshot.uncertainWrite) c.snapshots.pause(snapshot, "写入结果尚未权威核对；已保存新要求，核对后才能继续。");
     else c.snapshots.running(snapshot);
     const saved = c.snapshots.save(snapshot);
+    c.deps.onUserTextSaved?.(id, text);
     if (saved.run?.status !== "running") return saved;
     if (preserveIntent && approved && c.handoffs.isDeterministic(approved)) {
       return resumeApprovedWorkflow(c, id, approved);

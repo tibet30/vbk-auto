@@ -1,3 +1,4 @@
+// 为手动创建与封面提示的浏览器回归提供可控的模型回复和提交收据。
 import { createRoot } from "react-dom/client";
 import { useState } from "react";
 import { ProductBriefForm } from "../../../src/renderer/app/helpers/product-brief-form";
@@ -27,7 +28,8 @@ function Fixture() {
   const [autoConfirm, setAutoConfirm] = useState(false);
   (window as typeof window & { ideaInput?: CreateProductInput }).ideaInput = input;
   return <main style={{ maxWidth: 1100, padding: 24, margin: "auto" }}>
-    <ProductBriefForm input={input} setInput={setInput} autoConfirm={autoConfirm} setAutoConfirm={setAutoConfirm} submitting={false} onCancel={() => {}} onSubmit={() => {}} />
+    <ProductBriefForm input={input} setInput={setInput} autoConfirm={autoConfirm} setAutoConfirm={setAutoConfirm}
+      submitting={false} onCancel={() => {}} onSubmit={value => { Reflect.set(window, "submittedBrief", value); }} />
     <section style={{ marginTop: 24 }}><BasicInfoCoverRow cover={{ source: "ctripLibrary", poi: "晋祠", description: "晋祠", minQuality: 3,
       imageId: 1, imageUrl: "/src/renderer/assets/cover-fallback.png", missingPoiImages: ["云冈石窟"] }} fallback={null} previewUrl={null} saving={false} error={undefined}
       onClearError={() => {}} onUploadManual={async () => null} onPickCtripLibrary={async () => false} onSearchCtripLibraryPlaces={async () => null}

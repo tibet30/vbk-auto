@@ -1,4 +1,4 @@
-// 创建、回读和删除与 Tibet 同步的产品。
+// 准备新产品和首条规划任务，并协调产品回读与删除。
 import type { CreateProductInput, ProductDetail, ProductSummary } from "../../shared/contracts.js";
 import type { VbkDatabase } from "../infrastructure/database/database.js";
 import type { TibetProductService } from "../infrastructure/tibet-products.js";
@@ -29,7 +29,7 @@ export async function createRemoteProduct(
     ...preparedProduct,
     ...(vbkAccount ? { vbkAccount } : {}),
   };
-  const saved = await remoteProducts.upsert(product);
+  const saved = await remoteProducts.upsert(product, { queuePlanning: true });
   const cached = remoteProducts.storage === "local" ? saved : db.importProductSnapshot(saved);
   return { product: cached, injectReason: injectResult.reason, injected: injectResult.written };
 }

@@ -1,4 +1,5 @@
 // 声明 VbkDatabase 按职责装配的各项持久化接口。
+import type { MemoryQuery } from "../parts/memory/list.js";
 import type {
   AccountFixedInfo,
   AccountFixedInfoField,
@@ -8,7 +9,6 @@ import type {
   AutomationRun,
   ConversationMessage,
   CreateProductInput,
-  MemoryFilter,
   MemoryInput,
   MemoryMaintenanceState,
   MemoryPatch,
@@ -184,7 +184,7 @@ export interface VbkDatabasePrototype {
 
   // memory + cache
   saveUserMemory(input: MemoryInput): MemorySaveResult;
-  listUserMemories(ownerUserId: number, filter?: MemoryFilter): UserMemory[];
+  listUserMemories(ownerUserId: number, filter?: MemoryQuery): UserMemory[];
   getUserMemory(ownerUserId: number, id: string): UserMemory | undefined;
   updateUserMemory(ownerUserId: number, id: string, patch: MemoryPatch): UserMemory;
   disableUserMemory(ownerUserId: number, id: string): UserMemory;

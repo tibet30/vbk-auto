@@ -56,6 +56,7 @@ export function MemoryBlock({ products = [], accountId }: { products?: Products;
       <span className={preference.icon}><BookOpen size={18} aria-hidden="true" /></span>
       <div className={preference.headingBody}>
         <h2 id="memory-title">智能体记忆</h2>
+        <p>当前账号「记住以后标题简短些」 · 当前产品「记住这个产品节奏慢一些」</p>
       </div>
       <button type="button" className={button} aria-expanded={expanded} aria-controls="memory-list" disabled={changing}
         onClick={() => setExpanded(!expanded)}>

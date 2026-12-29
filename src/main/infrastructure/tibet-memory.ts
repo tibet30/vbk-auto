@@ -1,6 +1,6 @@
 // 使用当前桌面登录会话按范围读写 Tibet 记忆，逐次核对账号及服务器回执。
 import type { PrivateChange, RemoteMemorySnapshot, ProductReview } from "../../shared/contracts-cloud-memory.js";
-import { AlreadyReviewedError, CloudAccountError, CloudConflictError, CloudMemoryError } from "../memory/cloud-error.js";
+import { AlreadyReviewedError, CloudAccountError, CloudConflictError, CloudMemoryError, CloudValidationError } from "../memory/cloud-error.js";
 import { cloudChangeSchema, cloudSnapshotSchema } from "../memory/cloud-schema.js";
 import type { AppAuthStore } from "./app-auth-store.js";
 import { resolveTibetApiBaseUrl } from "./tibet-auth.js";
@@ -21,7 +21,7 @@ function responseError(status: number) {
   if (status === 409) return new CloudConflictError("远端记录已变化，请刷新后处理冲突。");
   if (status === 401) return new CloudMemoryError("登录已过期，请重新登录后再同步。");
   if (status === 403) return new CloudMemoryError("当前账号无法访问该团队，请刷新团队或联系管理员。");
-  if (status === 400) return new CloudMemoryError("记忆内容未通过校验，请检查长度或敏感信息。");
+  if (status === 400) return new CloudValidationError("记忆内容未通过校验，请检查长度或敏感信息。");
   if (status === 404) return new CloudMemoryError("当前服务器未提供记忆服务，本地记忆仍可使用。");
   return new CloudMemoryError(`记忆服务暂不可用（HTTP ${status}），请稍后重试。`);
 }
@@ -35,6 +35,8 @@ export function connectMemory(
     throw new CloudAccountError("请先登录应用账号。");
   }
   const { user: { id: ownerUserId }, token } = session;
+  const canonical = (value: string) => value.normalize("NFKC").toLowerCase().trim().replace(/\s+/g, " ").replace(/[。.！!]+$/u, "");
+  const ownerName = canonical(session.user.name ?? "");
   const endpoint = `${resolveTibetApiBaseUrl(options.baseUrl)}/api/extension/desktop-memory`;
   const current = () => {
     const active = store.get();
@@ -47,7 +49,11 @@ export function connectMemory(
   async function request(scope?: Scope, change?: Change, timeoutMs = 10_000, reviewId?: string): Promise<RemoteMemorySnapshot> {
     assertActive();
     const parsed = change && cloudChangeSchema.safeParse(change);
-    if (parsed && !parsed.success) throw new CloudMemoryError("请移除敏感信息并核对内容长度后重试。");
+    if (parsed && !parsed.success) throw new CloudValidationError("请移除敏感信息并核对内容长度后重试。");
+    if (change?.action === "save" && ownerName.length >= 2 &&
+        [change.topic, change.content, ...change.conditions].some(value => canonical(value).includes(ownerName))) {
+      throw new CloudValidationError("含本人姓名的偏好未同步，请移除姓名后重试。");
+    }
     const url = new URL(endpoint);
     if (scope) url.searchParams.set("scope", scope);
     if (reviewId) url.searchParams.set("reviewId", reviewId);

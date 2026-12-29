@@ -49,6 +49,7 @@ function setup(t: TestContext) {
       remote.posted.push(body);
       assert.equal(body.action, "review");
       assert.equal(body.teamId, remote.team!.id);
+      assert.equal(body.joinedAt, remote.team!.joinedAt);
       if (remote.duplicate && remote.posted.length === 1) {
         return Response.json({ code: 409, reason: "already_reviewed" }, { status: 409 });
       }
@@ -115,7 +116,7 @@ test("真实完成回调只发送匿名复盘，独立读取确认，重复完�
   assert.deepEqual(remote.methods, ["GET", "POST", "GET"]);
   const posted = remote.posted[0];
   assert.match(posted.id, /^[a-f0-9-]{36}$/);
-  assert.deepEqual(posted, { action: "review", id: posted.id, teamId: 13, productForm: "privateTour",
+  assert.deepEqual(posted, { action: "review", id: posted.id, teamId: 13, joinedAt: "2020-01-01T00:00:00Z", productForm: "privateTour",
     findings: ["multi_city_stay", "separate_return", "manual_cover"] });
   assert.equal((await status()).pendingReviews, 0);
   const reader = new VbkDatabase(dir);
@@ -232,4 +233,46 @@ test("已有复盘的产品不覆盖他人经验，后续产品仍继续登记�
   assert.equal(remote.saved.size, 1);
   assert.equal((await status()).pendingReviews, 0);
   assert.equal(queue("already-reviewed"), false);
+});
+
+test("旧的未入组回执只结算请求前的产品，入组后并发完成的新产品重新核对团队", async t => {
+  const { cloud, queue, remote, status, team } = setup(t);
+  remote.team = null;
+  queue("before-joining");
+  const sending = cloud.flushReviews();
+  assert.deepEqual(remote.methods, ["GET"]);
+  remote.team = team;
+  queue("after-joining");
+  await Promise.all([sending, cloud.flushReviews()]);
+  assert.deepEqual(remote.methods, ["GET", "GET", "POST", "GET"]);
+  assert.equal(remote.posted.length, 1);
+  assert.equal((await status()).pendingReviews, 0);
+});
+
+test("即使设备时间偏快，同一团队退组重入也不能补发上一段成员资格的复盘", async t => {
+  const { cloud, queue, remote, status, team } = setup(t);
+  remote.conflict = true;
+  queue("old");
+  await cloud.flushReviews();
+  assert.equal((await status()).pendingReviews, 1);
+  team.joinedAt = "2021-01-01T00:00:00.100012+00:00";
+  remote.conflict = false;
+  queue("new");
+  await cloud.flushReviews();
+  assert.equal(remote.posted.length, 2);
+  assert.notEqual(remote.posted[0].id, remote.posted[1].id);
+  assert.equal((await status()).pendingReviews, 0);
+});
+
+test("断网恢复后立即规划新产品，先补传待复盘产品再读取团队经验", async t => {
+  const { cloud, queue, remote, status } = setup(t);
+  remote.offline = true;
+  queue("offline");
+  await cloud.flushReviews();
+  assert.equal((await status()).pendingReviews, 1);
+  remote.offline = false;
+  await cloud.teamForModel(owner, true);
+  assert.deepEqual(remote.methods, ["GET", "GET", "POST", "GET", "GET"]);
+  assert.equal((await status()).pendingReviews, 0);
+  assert.equal((await status()).reviewError, undefined);
 });

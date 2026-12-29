@@ -281,3 +281,32 @@ test("通用智能体在同一任务执行只读工具后，下一次模型请�
   assert.ok(!prompts[1].includes(advice));
   assert.equal(calls.length, 2);
 });
+
+test("含本人姓名的偏好留在本机，单条校验失败不阻塞其他偏好的独立回读", async t => {
+  const { mem, calls, data, network } = fixture(t);
+  mem.saveExplicit({ topic: "general", content: "标题简洁" });
+  mem.saveExplicit({ topic: "general", content: "删减口号" });
+  mem.saveExplicit({ topic: "general", content: "落款写测试运营" });
+  let rejected = false;
+  network.reply = () => {
+    const body = calls.at(-1)?.body;
+    if (body && !rejected) {
+      rejected = true;
+      return Response.json({ code: 400 }, { status: 400 });
+    }
+    if (body) data.privateMemories.push({
+      id: String(body.id), version: 1, deleted: false, topic: "general",
+      content: String(body.content), enabled: true, conditions: [],
+    });
+    return Response.json({ code: 200, data });
+  };
+  const first = await mem.cloudCommand(enable);
+  assert.equal(calls.some(c => c.body?.content === "落款写测试运营"), false);
+  assert.equal(first.pending, 2);
+  assert.match(first.error!, /校验|姓名/);
+  assert.equal(data.privateMemories.length, 1);
+  const next = await mem.cloudCommand({ action: "sync", ownerUserId });
+  assert.equal(next.pending, 1);
+  assert.match(next.error!, /姓名/);
+  assert.equal(data.privateMemories.length, 2);
+});

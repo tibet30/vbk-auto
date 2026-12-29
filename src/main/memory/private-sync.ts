@@ -4,7 +4,7 @@ import type {
   ConflictChoice, MemoryConflict, PrivateChange, PrivateFields, PrivateRecord,
 } from "../../shared/contracts-cloud-memory.js";
 import type { VbkDatabase } from "../infrastructure/database/database.js";
-import { CloudConflictError, CloudMemoryError } from "./cloud-error.js";
+import { CloudConflictError, CloudMemoryError, CloudValidationError } from "./cloud-error.js";
 import { digest, localFields, privateIndex, pullRemote, scanLocal, syncable, type Binding } from "./private-sync-state.js";
 
 interface SyncInput {
@@ -136,6 +136,7 @@ export class PrivateMemorySync {
       const changes = this.merge(input, before, true);
       const written: PrivateChange[] = [];
       const rejected: PrivateChange[] = [];
+      let invalid: CloudValidationError | undefined;
       for (const { change, localId } of changes) {
         input.assertActive();
         const current = localFields(this.db.getUserMemory(this.ownerUserId, localId));
@@ -144,11 +145,15 @@ export class PrivateMemorySync {
           await input.write(change);
           written.push(change);
         } catch (error) {
-          if (!(error instanceof CloudConflictError)) throw error;
-          rejected.push(change);
+          if (error instanceof CloudValidationError) invalid ??= error;
+          else if (error instanceof CloudConflictError) rejected.push(change);
+          else throw error;
         }
       }
-      if (!written.length && !rejected.length) return;
+      if (!written.length && !rejected.length) {
+        if (invalid) throw invalid;
+        return;
+      }
       input.assertActive();
       const after = collectRemote(await input.read());
       input.assertActive();
@@ -160,6 +165,7 @@ export class PrivateMemorySync {
           throw new CloudMemoryError("云端回读与提交的记忆不一致，请核对最新记录。");
         }
       }
+      if (invalid) throw invalid;
     } finally { this.busy = false; }
   }
 

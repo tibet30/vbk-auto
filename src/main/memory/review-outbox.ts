@@ -9,9 +9,9 @@ import type { MemoryConnection } from "../infrastructure/tibet-memory.js";
 import { AlreadyReviewedError, CloudAccountError, CloudMemoryError } from "./cloud-error.js";
 import { reviewSchema } from "./cloud-schema.js";
 
-const pendingSchema = reviewSchema.omit({ action: true, teamId: true }).extend({
+const pendingSchema = reviewSchema.omit({ action: true, teamId: true, joinedAt: true }).extend({
   completedAt: z.int().positive(),
-  teamId: z.int().positive().optional(),
+  membership: reviewSchema.pick({ teamId: true, joinedAt: true }).optional(),
 });
 type Pending = z.infer<typeof pendingSchema>;
 const queueKey = (owner: number) => `memory:reviews:pending:${owner}`;
@@ -68,13 +68,13 @@ export class ReviewOutbox {
     }
   }
 
-  private update(id: string, teamId?: number) {
+  private update(id: string, membership?: Pending["membership"]) {
     this.connection.assertActive();
     this.db.runProductTransaction(() => {
       const rows = pending(this.db, this.owner);
       const job = rows.find(row => row.id === id);
       if (!job) throw new CloudMemoryError("待传复盘已变化。");
-      if (teamId) job.teamId = teamId;
+      if (membership) job.membership = membership;
       else {
         rows.splice(rows.indexOf(job), 1);
         this.db.setSetting(settledKey(this.owner, id), "1");
@@ -85,34 +85,44 @@ export class ReviewOutbox {
   }
 
   private async send() {
-    if (!pending(this.db, this.owner).length) return;
+    let batch = pending(this.db, this.owner);
+    while (batch.length) {
+      await this.sendBatch(batch);
+      batch = pending(this.db, this.owner);
+    }
+    this.error = undefined;
+  }
+
+  private async sendBatch(batch: Pending[]) {
     const { team } = await this.connection.read("team", 2500);
     this.connection.assertActive();
-    let job: Pending | undefined;
-    while ((job = pending(this.db, this.owner)[0])) {
-      const { id, productForm, findings } = job;
+    for (const job of batch) {
+      const { id, productForm, findings, membership } = job;
       // 未入组期间完成的产品和原团队的离线复盘不能归入新团队。
-      if (!team || Date.parse(team.joinedAt) > job.completedAt || (job.teamId && job.teamId !== team.id)) {
+      if (!team || Date.parse(team.joinedAt) > job.completedAt ||
+          (membership && (membership.teamId !== team.id || membership.joinedAt !== team.joinedAt))) {
         this.update(id);
         continue;
       }
-      if (!job.teamId) this.update(id, team.id);
-      const change: ProductReview = { action: "review", id, teamId: team.id, productForm, findings };
+      const granted = { teamId: team.id, joinedAt: team.joinedAt };
+      if (!membership) this.update(id, granted);
+      const change: ProductReview = { action: "review", id, ...granted, productForm, findings };
       try {
         const receipt = await this.connection.write(change);
-        if (receipt.team?.id !== team.id) throw new CloudMemoryError("复盘回执团队不一致。");
+        if (receipt.team?.id !== team.id || receipt.team.joinedAt !== team.joinedAt) {
+          throw new CloudMemoryError("复盘回执团队或入组时间不一致。");
+        }
       } catch (error) {
         if (!(error instanceof AlreadyReviewedError)) throw error;
         this.update(id);
         continue;
       }
       const confirmed = await this.connection.readReview(id);
-      if (confirmed.team?.id !== team.id || confirmed.reviewId !== id) {
+      if (confirmed.team?.id !== team.id || confirmed.team.joinedAt !== team.joinedAt || confirmed.reviewId !== id) {
         throw new CloudMemoryError("未确认远端产品复盘。");
       }
       this.update(id);
     }
-    this.error = undefined;
   }
 
   flush(): Promise<void> {
@@ -128,10 +138,11 @@ export class ReviewOutbox {
   }
 
   async awaitRecentReview() {
-    if (!this.active) return;
+    if (!this.active && !this.status().pendingReviews) return;
+    const sending = this.flush();
     let timer: NodeJS.Timeout | undefined;
     const deadline = new Promise<void>(resolve => { timer = setTimeout(resolve, 1500); });
-    try { await Promise.race([this.active, deadline]); }
+    try { await Promise.race([sending, deadline]); }
     finally { clearTimeout(timer); }
   }
 }

@@ -65,7 +65,7 @@ export const cloudSnapshotSchema = z.object({
   privateMemories: z.array(record).refine(rows => new Set(rows.map(row => row.id)).size === rows.length),
 }).strict();
 export const reviewSchema = z.object({
-  action: z.literal("review"), id, teamId: positive, productForm,
+  action: z.literal("review"), id, teamId: positive, joinedAt: z.iso.datetime({ offset: true }), productForm,
   findings: z.array(finding).max(REVIEW_FINDINGS.length).refine(values => new Set(values).size === values.length),
 }).strict();
 export const cloudChangeSchema = z.discriminatedUnion("action", [

@@ -31,6 +31,7 @@ export interface ProductReview {
   action: "review";
   id: string;
   teamId: number;
+  joinedAt: string;
   productForm: ProductForm;
   findings: ReviewFinding[];
 }

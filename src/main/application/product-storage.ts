@@ -1,3 +1,5 @@
+// 接入本地产品存储和相互独立的首次输入、诊断同步。
+import { createInitialInputSync } from "../infrastructure/initial-input-sync.js";
 import type { ProductDetail, Settings } from "../../shared/contracts.js";
 import type { AppAuthStore } from "../infrastructure/app-auth-store.js";
 import type { VbkDatabase } from "../infrastructure/database/database.js";
@@ -26,11 +28,14 @@ export function createProductStorage(args: {
     diagnostics.capture(product, args.db.getAgentSnapshot(product.id));
   };
   const products = createLocalProductService({ db: args.db, store: args.store, capture: observe });
+  const flushInitialInputs = createInitialInputSync(args);
+  if (backgroundSyncEnabled) products.flushInitialInputs = flushInitialInputs;
   const timer = backgroundSyncEnabled
-    ? setInterval(() => { void diagnostics.flush(); }, 60_000)
+    ? setInterval(() => { void flushInitialInputs(); void diagnostics.flush(); }, 60_000)
     : undefined;
   timer?.unref();
   if (backgroundSyncEnabled) {
+    void flushInitialInputs();
     void diagnostics.flush();
   }
   return { products, observe, dispose: () => { if (timer) clearInterval(timer); } };

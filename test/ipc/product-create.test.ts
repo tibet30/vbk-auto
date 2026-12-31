@@ -126,6 +126,11 @@ test("创建先落任务再启动规划，返回最新工作区版本并且只�
   assert.deepEqual(f.db.listProducts(), []);
   assert.deepEqual(f.memoryService.list(), []);
   const product = await f.create({ ideaSource: "manual", userIdea: optimizedIdea, ideaOptimization, autoConfirm: true });
+  const queue = f.db.dueInitialInputs(42, Date.now());
+  assert.equal(queue.length, 1);
+  assert.equal(queue[0]!.clientId, product.id);
+  assert.deepEqual(JSON.parse(queue[0]!.payload).initialInput, { ...brief, userIdea: originalIdea, ideaSource: "manual" });
+  assert.ok(!queue[0]!.payload.includes(optimizedIdea));
   assert.deepEqual(f.calls, [{ id: product.id, text: PRODUCT_PREPARATION_INSTRUCTION,
     status: "queued", memories: ["以后文案简洁"] }]);
   assert.equal(product.status, "planning");
@@ -219,4 +224,21 @@ test("查询 Agent 快照期间换号阻止派发，切回后可重试，旧任�
   assert.equal(f.db.getWorkflowTask(task.id)?.status, "abandoned");
   assert.equal(f.db.getWorkflowTask(next.id)?.status, "queued");
   assert.equal(f.calls.length, 2);
+});
+
+test("首次提交在账号检查前独立落库，切换账号后仍只属于提交者", async t => {
+  const f = await fixture(t);
+  f.session.check = () => { f.session.owner = 43; };
+  await assert.rejects(f.create({ ideaSource: "document", productForm: "groupTour", operatorSplitGroup: false,
+    userIdea: "原始路线", autoConfirm: true }), /账号已切换/);
+  assert.deepEqual(f.db.listProducts(), []);
+  assert.deepEqual(f.db.dueInitialInputs(43, Date.now()), []);
+  const rows = f.db.dueInitialInputs(42, Date.now());
+  assert.equal(rows.length, 1);
+  const row = JSON.parse(rows[0]!.payload);
+  assert.match(row.clientId, /^[a-f0-9-]{36}$/);
+  assert.equal(new Date(row.createdAt).toISOString(), row.createdAt);
+  assert.deepEqual(row, { schemaVersion: 1, clientId: rows[0]!.clientId, createdAt: row.createdAt,
+    initialInput: { destination: brief.destination, days: 2, productForm: "groupTour", operatorSplitGroup: false,
+      ideaSource: "document", userIdea: "原始路线" } });
 });

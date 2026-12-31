@@ -6,7 +6,7 @@ import { isPreparationRun } from "./preparation-run.js";
 import { decidePreparationAction, type PreparationDirectedAction } from "./preparation-director.js";
 import { preparationActionRepeatsOnNoProgress } from "../planning/preparation/policy.js";
 import { evaluatePreparationCompletion } from "../planning/preparation-completion.js";
-import { manualPoiInput, unmatchedCanonicalPoiSlots, type ManualPoiSlot } from "./core-preparation-poi-input.js";
+import { unverifiedIdentitySlots, manualPoiInput, unmatchedCanonicalPoiSlots, type ManualPoiSlot } from "./core-preparation-poi-input.js";
 import { inputProbeDecision, type InputProbeDecision } from "./core-preparation-input-probe.js";
 
 export type PreparationLoopDecision =
@@ -70,7 +70,7 @@ export function nextPreparationLoopDecision(
       };
       return { kind: "pause", manualPoiBlocked: true, poiSlotKey: manualInput.key, manualPoiAnswerSlotKey: answer.originKey,
         reason: runEvents.some(event => event.data?.automaticProductInput === true)
-          ? `AI 已自动判断资料并尝试 POI 查询绑定 ${modelAttempts} 次，真实资源检索仍未完成。已保留原行程，等待资源服务恢复后重试。`
+          ? `AI 已自动判断资料并尝试 POI 查询绑定 ${modelAttempts} 次，真实资源检索仍未完成。已保留原行程，请在产品审查→每日行程中手动核对并绑定：${manualInput.slots.map(slot => `第${slot.day}天「${slot.name}」`).join("、")}。`
           : `未找到真实 POI 的人工确认已尝试查询绑定 ${modelAttempts} 次仍未完成。请前往产品审查→每日行程→待手动配置 POI 搜索并保存：${manualInput.question.label}` };
     }
   }
@@ -90,6 +90,14 @@ export function nextPreparationLoopDecision(
   // 候选与未命中，只在上一轮真的失败（报错 / 被拒 / 没有收据）时重试，否则直接
   // 交给模型修复窗口，避免一次纯重复的全量 POI 查询与 AI 裁决。
   if (attempts < 2 && (preparationActionRepeatsOnNoProgress(action.name) || lastAttemptFailed)) return { kind: "execute", action };
+  if (action.node === "poiResolution" && !lastAttemptFailed) {
+    const selection = manualPoiInput(unverifiedIdentitySlots(product));
+    if (selection) {
+      const names = selection.slots.map(slot => `第${slot.day}天「${slot.name}」`).join("、");
+      return { kind: "pause", manualPoiBlocked: true, poiSlotKey: selection.key,
+        reason: `${names} 无法确认唯一对应的 POI，请核对景点名称，在产品审查→每日行程中手动选择并保存。原行程已保留。` };
+    }
+  }
   if (manualInput) return { kind: "askPoiInput", action, input: manualInput };
   if (!modelRepairSeen) return { kind: "model", action, modelRepairWindow: true };
   const evaluation = evaluatePreparationCompletion(product, snapshot);
@@ -114,7 +122,12 @@ export function nextPreparationLoopDecision(
   const automaticOutcome = [...events].reverse().find((event) => event.type === "tool_result" && event.data?.toolCallId
     && events.some((call) => call.type === "tool_call" && call.data?.toolCallId === event.data?.toolCallId
       && call.data?.deterministicPreparation === true && call.data?.progressKey === action.progressKey));
-  const detail = (repairOutcome ?? automaticOutcome)?.content.replace(/\s+/g, " ").slice(0, 240) || "自动动作未返回可验证的产品进展";
+  const outcome = (repairOutcome ?? automaticOutcome)?.content.trim();
+  const detail = outcome && !/^[{\[]/u.test(outcome)
+    ? outcome.replace(/\s+/g, " ").slice(0, 240)
+    : action.node === "poiResolution"
+      ? "尚未完成景点绑定，请在产品审查→每日行程中核对待配置 POI。"
+      : "自动动作未返回可验证的产品进展";
   return { kind: "pause", reason: `本地准备在 ${action.node} 已自动尝试 ${attempts} 次且模型修复三轮后仍无业务进展。当前缺项：${missing.join("、") || "见最新产品核验"}。最近结果：${detail}` };
 }
 

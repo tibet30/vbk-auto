@@ -1,3 +1,4 @@
+// 只上报最小故障信息，排除创建输入、模型修复正文和旧版用量。
 import type { AgentSnapshot, ProductDetail } from "../../shared/contracts.js";
 import type { DiagnosticEnvironment, ProductDiagnosticReport } from "../../shared/product-diagnostic-report.js";
 import type { ProductTelemetryReport } from "../../shared/product-usage-report.js";
@@ -105,7 +106,8 @@ function minimalReport(value: ProductTelemetryReport): ProductDiagnosticReport |
   const state = raw.schemaVersion === 2 ? text(issue.state, 40) : "failed";
   if (!["failed", "paused", "blocked", "uncertain_write"].includes(state)) return undefined;
   const source = raw.schemaVersion === 2 && issue.source === "entry" ? "entry" : "planning";
-  const reason = text(raw.schemaVersion === 2 ? issue.reason : issue.error, 2_000);
+  const rawReason = raw.schemaVersion === 2 ? issue.reason : issue.error;
+  const reason = typeof rawReason === "string" ? text(rawReason.split("最近结果：", 1)[0], 2_000) : "";
   const eventId = text(issue.eventId, 64);
   const occurredAt = text(issue.occurredAt, 40);
   if (!eventId || !reason || !occurredAt) return undefined;

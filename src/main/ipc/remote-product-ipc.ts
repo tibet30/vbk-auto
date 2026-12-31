@@ -90,12 +90,15 @@ export function registerRemoteProductIpc(context: MainIpcContext): void {
     return resumed;
   });
   ipcMain.handle("products:create", async (_event, input: CreateProductInput) => {
-    if (!context.agentCore || !context.enqueueProductTask) throw new Error("Agent 服务尚未就绪，请重启应用后重试。");
     const owner = context.getExtensionUserId();
     if (!owner) throw new Error("请先登录应用账号后再创建产品。");
     if (input.ideaOptimization && input.ideaOptimization.sourceFingerprint !== fingerprint({
       ...input, userIdea: input.ideaOptimization.originalIdea,
     })) throw new Error("AI 优化记录与原始需求不一致，请重新优化或使用原版。");
+    const draft = db.buildProductSnapshot(input);
+    db.enqueueInitialInput(owner, draft, input);
+    void remoteProducts.flushInitialInputs?.();
+    if (!context.agentCore || !context.enqueueProductTask) throw new Error("Agent 服务尚未就绪，请重启应用后重试。");
     const login = await context.productWorkflows.runVbkPageExclusive(() => context.browser.status(true));
     if (!login.loggedIn) {
       throw new Error(login.message || "无法创建产品：请先登录 VBK。");
@@ -110,7 +113,7 @@ export function registerRemoteProductIpc(context: MainIpcContext): void {
     }
     assertCreatePreconditions(db, vbkAccount);
     db.setSetting("vbkAccountName", accountName);
-    const created = await createRemoteProduct(db, remoteProducts, input, vbkAccount, vbkAccount);
+    const created = await createRemoteProduct(db, remoteProducts, input, vbkAccount, vbkAccount, draft);
     if (created.injected) {
       logInfo("[createProduct] auto-injected butler from current account", {
         localProductId: created.product.id,

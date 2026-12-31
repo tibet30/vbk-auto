@@ -1,3 +1,4 @@
+// 验证故障上报最小字段、账号隔离和回执。
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -72,7 +73,7 @@ test("旧待发失败先最小化；旧空诊断和用量在本机结清", async
   const f = fixture(t);
   f.db.enqueueDiagnostic(1, "legacy-failure", { schemaVersion: 1, clientId: "p1", name: "旧产品",
     creationInput: { userIdea: "DO_NOT_UPLOAD" }, environment: env, failure: { eventId: "legacy-event", stage: "itinerary",
-      error: "规划失败 token=secret", occurredAt: at, arguments: { raw: "DO_NOT_UPLOAD" } } } as never);
+      error: '规划失败 token=secret。最近结果：{"repair":{"itinerary":"DO_NOT_UPLOAD"}}', occurredAt: at, arguments: { raw: "DO_NOT_UPLOAD" } } } as never);
   f.db.enqueueDiagnostic(1, "legacy-empty", { schemaVersion: 1, clientId: "p1", name: "旧产品",
     creationInput: { userIdea: "DO_NOT_UPLOAD" }, environment: env, failure: null });
   f.db.enqueueDiagnostic(1, "legacy-usage", { schemaVersion: 1, reportType: "usage", reportId: "u1", clientId: "p1",

@@ -19,11 +19,12 @@ export async function createRemoteProduct(
   input: CreateProductInput,
   accountName: string | null,
   vbkAccount: string | null = null,
+  initialDraft?: ProductDetail,
 ): Promise<{ product: ProductDetail; injectReason?: string; injected: boolean }> {
   const needsChoice = requiresOperatorSmallGroup(input.productForm);
   if (needsChoice && typeof input.operatorSplitGroup !== "boolean") throw new Error(SMALL_GROUP_CHOICE_REQUIRED);
   if (!needsChoice && input.operatorSplitGroup !== undefined) throw new Error("仅跟团游需要选择是否拼小团，请核对产品形态。");
-  const draft = db.buildProductSnapshot(input);
+  const draft = initialDraft ?? db.buildProductSnapshot(input);
   const { product: preparedProduct, injectResult } = prepareProductWithAccountButler(db, draft, accountName);
   const product: ProductDetail = {
     ...preparedProduct,

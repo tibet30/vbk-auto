@@ -1,4 +1,6 @@
 // 输入探测的 VBK 只读适配：城市核验复用录入阶段的城市解析，候选搜索走同一个 suggestDepartureCity 接口。
+import { explicitDomesticStay } from "../../planning/input-probe/inputs.js";
+import { toPlatformShortLocationName } from "../../../shared/location-short-name.js";
 import { vbkSessionRequest } from "../../infrastructure/vbk-session-request.js";
 import { assertVbkAckSuccess } from "../../infrastructure/vbk-response-error.js";
 import { resolveResourceSegmentCityApi } from "../../automation/ctrip/vehicle-resource-api/segment-apis.js";
@@ -22,7 +24,17 @@ export function vbkInputProbeRemote(page: unknown, product: Record<string, unkno
   return {
     async lookup(city, subject, override) {
       const name = subject.id === "anchor" ? resolveBasicInfoCityAnchor(product) : city;
-      return resolveResourceSegmentCityApi(page, name, { province: override ?? province }).then(toCity, (error: unknown) => {
+      const region = override ?? province;
+      const domesticStay = city === subject.value && explicitDomesticStay(product, subject, region);
+      const context = domesticStay ? { countryName: "中国" } : { province: region };
+      return resolveResourceSegmentCityApi(page, name, context).then(result => {
+        const resolved = toCity(result);
+        if (domesticStay && (!resolved.provinceName.trim()
+          || toPlatformShortLocationName(resolved.cityName) !== toPlatformShortLocationName(city))) {
+          throw new InputProbeMismatch("明确住宿城市缺少唯一的同名行政归属");
+        }
+        return resolved;
+      }, (error: unknown) => {
         if (error instanceof Error && BUSINESS_MISMATCH.test(error.message)) throw new InputProbeMismatch(error.message);
         throw error;
       });

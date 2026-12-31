@@ -6,6 +6,7 @@
  */
 
 import type Database from "better-sqlite3";
+import { initialInputMigration } from "./initial-input-outbox.js";
 import { applyMigrations } from "./migrations.js";
 import { legacyMigrations } from "./migration-registry-baseline.js";
 import { prepareArchitectureMigration, productArchitectureMigration } from "./product-architecture-migration.js";
@@ -25,5 +26,5 @@ export function runDatabaseMigrations(db: Database.Database): void {
   prepareArchitectureMigration(db);
   applyMigrations(db, [...legacyMigrations, productArchitectureMigration, itineraryReviewUnlockMigration,
     itinerarySpotIdMigration, agentRuntimeMigration, agentReceiptArtifactMigration,
-    agentThreadSkillsMigration, agentThreadUnreadMigration]);
+    agentThreadSkillsMigration, agentThreadUnreadMigration, initialInputMigration]);
 }

@@ -1,4 +1,5 @@
 // 协调规划和人工命令的产品写入并保护已核验数据。
+import { fitSavedDayTitle } from "../planning/itinerary-day-titles.js";
 import { preserveOperatorSmallGroup } from "../operations/operator-small-group-edit.js";
 
 import type { AiResponse, ProductDetail, ProductSummary } from "../../shared/contracts.js";
@@ -105,8 +106,11 @@ export class ProductMutationService {
         .join("；")}。请回到每日行程重新选择 POI，系统会自动写入受控凭证。`);
     }
     const normalised = normaliseItineraryArrivalTitle(normaliseProductLocationFields(guarded.product, lockedMeetingCity || undefined));
-    if (Array.isArray(normalised.itinerary)) normalised.itinerary = normalised.itinerary.map((day) =>
-      day && typeof day === "object" && !Array.isArray(day) ? normaliseItinerarySupport(day) : day);
+    if (Array.isArray(normalised.itinerary)) normalised.itinerary = normalised.itinerary.map((day) => {
+      if (!day || typeof day !== "object" || Array.isArray(day)) return day;
+      const supported = normaliseItinerarySupport(day);
+      return current.status === "planning" ? fitSavedDayTitle(normalised, supported) : supported;
+    });
     const durable = options.operatorSmallGroupEdit ? normalised : preserveOperatorSmallGroup(current.product, normalised);
     this.store.updateProduct(localProductId, normalisePlatformHotelProduct(durable), options.status, current.productJsonVersion ?? 0, options.source);
     const saved = this.store.getProduct(localProductId);

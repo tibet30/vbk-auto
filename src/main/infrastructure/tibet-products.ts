@@ -4,6 +4,7 @@ import type { ProductDetail, ProductSummary } from "../../shared/contracts.js";
 /** Legacy name retained for callers; the application now injects only the local SQLite implementation. */
 export interface TibetProductService {
   storage?: "local";
+  flushInitialInputs?(): Promise<void>;
   list(): Promise<ProductSummary[]>;
   upsert(product: ProductDetail, options?: { queuePlanning: boolean }): Promise<ProductDetail>;
   update(product: ProductDetail, expectedRevision: number): Promise<ProductDetail>;

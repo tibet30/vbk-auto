@@ -1,3 +1,6 @@
+// 按核查任务关联当前行程中仍缺少绑定的景点。
+import { isPoiIdentityMismatch } from "../../shared/poi-research-outcome.js";
+import { requiresManualPoiSelection } from "../../shared/research-task-satisfaction.js";
 import { createHash } from "node:crypto";
 import type { AgentQuestion, ProductDetail } from "../../shared/contracts.js";
 import { poiResearchTaskNames } from "../../shared/poi-research-tasks.js";
@@ -6,8 +9,17 @@ import { hasCompletePoi, requiresItineraryPoi } from "../../shared/itinerary-act
 export type ManualPoiSlot = { day: number; name: string };
 
 export function unmatchedCanonicalPoiSlots(product: ProductDetail): ManualPoiSlot[] {
+  return pendingSlots(product, task => /未找到对应的 VBK POI|未匹配真实 POI/.test(task.detail ?? ""));
+}
+
+export function unverifiedIdentitySlots(product: ProductDetail): ManualPoiSlot[] {
+  return pendingSlots(product, task => task.state !== "resolved" && task.state !== "confirmed"
+    && (requiresManualPoiSelection(task) || isPoiIdentityMismatch(task.detail)));
+}
+
+function pendingSlots(product: ProductDetail, matches: (task: ProductDetail["researchTasks"][number]) => boolean): ManualPoiSlot[] {
   const names = new Set(product.researchTasks
-    .filter((task) => /未找到对应的 VBK POI|未匹配真实 POI/.test(task.detail ?? ""))
+    .filter(matches)
     .flatMap((task) => poiResearchTaskNames(task.label, task.type)));
   const itinerary = Array.isArray(product.product.itinerary) ? product.product.itinerary : [];
   const slots: ManualPoiSlot[] = [];

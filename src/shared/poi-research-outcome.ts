@@ -51,6 +51,10 @@ export interface PoiResearchFailure {
   gate: PoiResearchGate | null;
 }
 
+export function isPoiIdentityMismatch(detail?: string): boolean {
+  return detail === IDENTITY_MISMATCH_DETAIL;
+}
+
 export function poiResearchFailure(args: PoiResearchFailureArgs): PoiResearchFailure {
   if (args.invalidIdentity) return { detail: CLEARED_IDENTITY_DETAIL, gate: "current_poi_verification" };
   const retained = args.reviewingComplete && !args.invalidLocation && !args.suspended;

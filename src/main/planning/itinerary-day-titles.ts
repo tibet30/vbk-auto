@@ -8,7 +8,7 @@ import { dayTitleInclusionProblem, includeNoteCandidates } from "./itinerary-tit
 export { itineraryDaySourceText } from "./itinerary-title-inclusions.js";
 import {
   ITINERARY_DAY_TITLE_MAX_LENGTH,
-  itineraryDayTitleBudget,
+  itineraryDayTitleBudget, itineraryDayTitleLength,
 } from "../../shared/itinerary-day-title.js";
 import {
   dayTitleGrammarProblem,
@@ -84,6 +84,16 @@ export function fallbackDayTitle(args: {
   const problem = dayTitleGrammarProblem(route, budget, facts);
   if (problem) throw new Error(`第 ${day} 天起点与途经节点无法完整写入标题：${problem}，请在行程规划中调整。`);
   return route;
+}
+
+export function fitSavedDayTitle(product: JsonObject, day: JsonObject): JsonObject {
+  const title = text(day.title);
+  if (itineraryDayTitleLength(title) <= ITINERARY_DAY_TITLE_MAX_LENGTH) return day;
+  const required = requiredNodeNames(product, day);
+  const fitted = fitDayTitle(title, ITINERARY_DAY_TITLE_MAX_LENGTH, required);
+  if (!required.every(name => sequenceNames(fitted).includes(name))
+    || dayTitleGrammarProblem(fitted, ITINERARY_DAY_TITLE_MAX_LENGTH, dayTitleFacts(product, day))) return day;
+  return { ...day, title: fitted };
 }
 
 export function ensureDayTitleFits(product: JsonObject, day: JsonObject, sourceText = originalOvernightRoute(product, day) ?? ""): JsonObject {

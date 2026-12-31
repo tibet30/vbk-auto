@@ -1,3 +1,5 @@
+// 展示工作区任务进度和状态摘要。
+import { productTaskStageLabel } from "../../helpers/product-task-status";
 import { AlertTriangle, ArchiveX, Check, Clock3, LoaderCircle, XCircle } from "lucide-react";
 import type { ProductWorkflowTask } from "../../../../shared/contracts.js";
 import { formatUpdatedAt } from "../../helpers/constants";
@@ -58,12 +60,7 @@ export function WorkflowTaskSummary({ task, compact = false }: { task: ProductWo
 }
 
 function stageLabel(task: ProductWorkflowTask): string {
-  if (task.status === "abandoned") return "永久废弃";
-  if (task.stage === "planning") return "方案规划";
-  if (task.stage === "readiness") return "录入前核验";
-  if (task.stage === "automation") return "携程录入";
-  if (task.stage === "completed") return "全部完成";
-  return "等待执行";
+  return task.status === "abandoned" ? "永久废弃" : productTaskStageLabel(task.stage, task.status);
 }
 
 function statusMeta(task: ProductWorkflowTask) {

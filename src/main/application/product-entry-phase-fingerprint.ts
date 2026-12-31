@@ -152,6 +152,11 @@ export function stampCompletedEntryPhase(run: AutomationRun, product: Json, phas
   if (phase === "itinerary" && Number.isInteger(days) && days > 0) run.enteredItineraryDays = days;
 }
 
+// 1.1.52 的行程检查点只证明当时的录入结果，不能用于续跑或授权。
+export function matchesHistoricalItinerary(product: Json, fingerprint: string): boolean {
+  return fingerprint === hash({ basicInfo: basicInfo(product), sales: sales(product), itinerary: itinerary(product) });
+}
+
 export function completedEntryPhaseCheck(product: ProductDetail) {
   const completed = new Map(product.automation?.phases
     .filter(row => row.status === "completed").map(row => [row.phase, row.inputFingerprint]));

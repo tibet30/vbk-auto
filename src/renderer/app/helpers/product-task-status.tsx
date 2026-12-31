@@ -1,3 +1,4 @@
+// 统一展示产品任务状态与阶段。
 import { AlertTriangle, Check, LoaderCircle, Sparkles } from "lucide-react";
 import type { ProductSummary, ProductWorkflowTaskStatus } from "../../../shared/contracts.js";
 import { replacementDraftProductId } from "../../../shared/product-replacement.js";
@@ -44,7 +45,7 @@ export function productTaskStageLabel(
   if (stage === "planning") return "方案规划";
   if (stage === "readiness") return "录入前核验";
   if (stage === "automation") return "携程录入";
-  if (stage === "completed") return "全部完成";
+  if (stage === "completed") return status === "succeeded" ? "全部完成" : "录入核验";
   return "等待执行";
 }
 

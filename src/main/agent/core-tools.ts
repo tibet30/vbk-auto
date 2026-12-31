@@ -1,3 +1,4 @@
+// 执行 Agent 工具并区分查询失败、授权拒绝及不确定写入。
 import { failedAgentToolResult } from "../../shared/agent-tool-outcomes.js";
 import { isInputModerationFailure } from "../ai/prompt-moderation-repair.js";
 import { clampRetryAfterSeconds, parseRetryAfterSeconds } from "../../shared/retry-after.js";
@@ -160,11 +161,17 @@ export class AgentToolRunner {
       // 登录态失效不属于「再试一次能恢复」的失败：同一参数重试只会再吃一次 10007，
       // 白白多跑一轮模型调用，最后给出「连续失败两次」这种不指向处置的暂停原因。
       const loginExpired = isVbkLoginExpiredMessage(message);
-      const failureContent = formatToolFailureForModel(call.name, message, protocolBlocked, loginExpired);
+      const failure = error as { uncertainWrite?: boolean; poiQueryIncomplete?: boolean };
+      const failureContent = failure.uncertainWrite
+        ? `工具失败：${message}。写入结果不确定，禁止直接重试，需先核查远端状态。`
+        : formatToolFailureForModel(call.name, message, protocolBlocked, loginExpired);
       if ((error as {authorizationDenied?: boolean}).authorizationDenied) {
         this.snapshots.blockedResult(snapshot, call.id, failureContent, "authorization_denied", {error:message}, token.runId);
       } else this.snapshots.result(snapshot, call.id, failureContent, {
-        error: message, retryHint: protocolBlocked ? "after_protocol_fix" : "once", ...(protocolBlocked ? { protocolBlocked: true } : {}),
+        error: message,
+        ...(failure.uncertainWrite ? { uncertainWrite: true } : { retryHint: protocolBlocked ? "after_protocol_fix" : "once" }),
+        ...(failure.poiQueryIncomplete ? { poiQueryIncomplete: true } : {}),
+        ...(protocolBlocked ? { protocolBlocked: true } : {}),
       }, token.runId);
       if ((error as { uncertainWrite?: boolean }).uncertainWrite) {
         this.snapshots.markUncertain(snapshot, call.id, message);

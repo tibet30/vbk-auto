@@ -1,3 +1,4 @@
+// 按交通方式独立核验子产品完成、跳过及平台无资源证据。
 import type { TrafficLineChildProgress, TrafficLineVariant, TrafficLineConfig, TrafficLineWorkflowProgress } from "./contracts-traffic-line.js";
 
 /** 套餐启用的玩法线路审核前置条件，不是无交通资源，也不能靠重试写入解决。 */
@@ -21,7 +22,11 @@ export function incompleteTrafficVariants(config: Partial<TrafficLineConfig> | u
   if (!config?.enabled || !Array.isArray(config.variants)) return [];
   return config.variants.filter(variant => {
     const child = progress?.children.find(item => item.variant === variant);
-    const reason = child?.failureReason ?? progress?.unavailableVariants?.[variant] ?? progress?.failureReason ?? "";
+    const shared = progress?.failureReason ?? "";
+    const globalUnavailable = !progress?.children.length && !Object.keys(progress?.unavailableVariants ?? {}).length
+      && (shared === "当前无可售资源" || (config.variants?.length === 1 && !/(?:flight|train)RoundTrip=/u.test(shared)));
+    const reason = child ? child.failureReason ?? ""
+      : progress?.unavailableVariants?.[variant] ?? (globalUnavailable ? shared : "");
     if (isUnavailableTrafficResourceFailure(reason, variant)) return false;
     return !child?.verified || !child.completedStages.includes("finalReadback");
   });

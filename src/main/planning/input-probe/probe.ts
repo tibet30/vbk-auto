@@ -1,4 +1,5 @@
 // 核验接团和逐晚住宿城市，复查自动修正并报告待决项。
+import { regionSuggestions, selectedCity } from "./city-selection.js";
 import { resolveAmbiguousAnchor } from "./anchor-region.js";
 import { candidateCities, crossCountrySuggestion, inputProbeSuggestions, stripTransferSuffix } from "./suggest.js";
 import { crossCountryCityEvidence, probeFingerprint, probeSubjects } from "./inputs.js";
@@ -120,8 +121,30 @@ export async function probeProductInputs(
         }
       }
     }
-    if ("city" in resolved) continue;
-    if (subject.id === "anchor" && Number(resolved.failure.match(/无法唯一匹配：(\d+) 个规范候选/u)?.[1]) > 1) {
+    if ("city" in resolved) {
+      const city = resolved.city;
+      if (city?.requiresParentConfirmation && isChinaCountryName(city.countryName) && subject.value !== city.cityName
+        && !sameShortName(subject.value, city.cityName) && city.provinceName && city.cityId > 0) {
+        const name = toPlatformShortLocationName(city.cityName);
+        const patch = subject.day === undefined ? { kind: "anchorCity" as const, city: name }
+          : { kind: "stayCity" as const, day: subject.day, city: name };
+        findings.push({ ...subject, problem: `${subject.field}「${subject.value}」的平台可写城市为「${name}」，请确认行政归属`,
+          suggestions: [{ label: `使用${city.provinceName}/${name}，保留原路线落点`, patch }] });
+      }
+      continue;
+    }
+    const ambiguous = Number(resolved.failure.match(/无法唯一匹配：(\d+) 个规范候选/u)?.[1]) > 1;
+    const priorChoice = selectedCity(working, subject.value);
+    if ((ambiguous || priorChoice) && (!province || provinceIsCountryNames(province))) {
+      const suggestions = await regionSuggestions(remote, subject.value, province, Boolean(priorChoice));
+      if (suggestions.length || priorChoice) {
+        if (!findings.some(item => item.value === subject.value)) findings.push({ ...subject,
+          problem: priorChoice ? `${subject.field}「${subject.value}」已选城市与平台当前归属不符，请重新核验`
+            : `${subject.field}「${subject.value}」存在多个同名城市，请选择所在州`, suggestions });
+        continue;
+      }
+    }
+    if (subject.id === "anchor" && ambiguous) {
       const result = province ? { suggestions: [], province: undefined } : await resolveAmbiguousAnchor(remote, working, subject);
       if (result.province) {
         const patch = { kind: "province" as const, province: result.province };

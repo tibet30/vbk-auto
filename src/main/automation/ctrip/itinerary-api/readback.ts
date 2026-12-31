@@ -11,6 +11,7 @@
  */
 
 import type { ReadbackExpectations } from "./itinerary-transform.js";
+import { verifiedReadbackNames } from "./readback/verified-names.js";
 import { checkReadbackActivities, checkReadbackTimeline } from "./readback-activities.js";
 import { checkServiceCards } from "./readback-service-cards.js";
 import { fetchTourDailyDetail } from "./steps.js";
@@ -81,11 +82,11 @@ export async function verifyItineraryReadback(
   let totalMeals = 0;
   const expectedDaysList = [...expectations.days].sort((a, b) => a.orderDay - b.orderDay);
 
-  descriptions.forEach((day, dayIndex) => {
+  for (const [dayIndex, day] of descriptions.entries()) {
     const exp = expectedDaysList[dayIndex];
     if (!exp) throw new Error(`第 ${dayIndex + 1} 天回读无对应期望`);
     const dayLabel = `第 ${exp.orderDay} 天`;
-    const infos = asInfoArray(day.tourDailyInfos);
+    const infos = await verifiedReadbackNames(page, exp.pois, asInfoArray(day.tourDailyInfos));
 
     checkTitle(dayLabel, exp.title, day.dailyDescription);
     checkDailyUseCar(dayLabel, exp.useCar, day.useCar);
@@ -98,7 +99,7 @@ export async function verifyItineraryReadback(
 
     if (dayIndex === 0) checkPickup(dayLabel, expectations, infos);
     if (dayIndex === descriptions.length - 1) checkDropoff(exp.orderDay, expectations, infos);
-  });
+  }
 
   return {
     days: descriptions.length,

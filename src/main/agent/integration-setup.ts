@@ -175,10 +175,12 @@ export function installProductAgent(context: MainIpcContext, resourceQueries?: R
     productFingerprint: async (localProductId) => agentProductVersion(db.getProduct(localProductId)!),
     countryNameCityFields: (localProductId) => countryNameCityFields(db.getProduct(localProductId)?.product),
     resolvedPendingQuestions: (localProductId, questions) => {
-      const data = db.getProduct(localProductId)?.product;
-      if (!data) return [];
-      const inspected = inspectCover(data);
-      return resolvedProductQuestions(data, questions, { manualCoverAssetReady: Boolean(inspected.asset && !inspected.issue) });
+      const current = db.getProduct(localProductId);
+      if (!current) return [];
+      const inspected = inspectCover(current.product);
+      return resolvedProductQuestions(current.product, questions, {
+        researchTasks: current.researchTasks, manualCoverAssetReady: Boolean(inspected.asset && !inspected.issue),
+      });
     },
     prepareUserInstruction: (localProductId, content, selection) =>
       prepareUserInstruction(context, localProductId, content, selection),

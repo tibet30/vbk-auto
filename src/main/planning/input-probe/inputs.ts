@@ -1,4 +1,5 @@
 // 从产品里取出需要向 VBK 核验的城市输入，并按这些输入生成指纹，输入不变就不重复探测。
+import { routeStayCity } from "../route-stay-city.js";
 import { createHash } from "node:crypto";
 import { isChinaMainlandProvinceName, provinceIsCountryNames } from "../../../shared/destination-region.js";
 import { explicitOvernightName } from "../../../shared/explicit-overnight-name.js";
@@ -10,7 +11,7 @@ import type { InputProbeSubject } from "./types.js";
 
 type Json = Record<string, unknown>;
 
-const PROBE_RULES_VERSION = 9;
+const PROBE_RULES_VERSION = 10;
 
 const record = (value: unknown): Json => (value && typeof value === "object" && !Array.isArray(value) ? value as Json : {});
 const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
@@ -37,7 +38,7 @@ export function probeFingerprint(product: Json): string {
   const canAddCountry = provinceIsCountryNames(province);
   const subjects = probeSubjects(product).map((subject) =>
     [subject.id, toPlatformShortLocationName(subject.value), canAddCountry ? crossCountryCityEvidence(product, subject) : explicitDomesticStay(product, subject, province)]);
-  const payload = JSON.stringify([PROBE_RULES_VERSION, province, province ? null : anchorRouteEvidence(product), text(record(product.operations).pickupCity), subjects]);
+  const payload = JSON.stringify([PROBE_RULES_VERSION, province, record(product.basicInfo).selectedCities, province ? null : anchorRouteEvidence(product), text(record(product.operations).pickupCity), subjects]);
   return createHash("sha256").update(payload).digest("hex");
 }
 
@@ -50,10 +51,9 @@ export function crossCountryCityEvidence(product: Json, subject: InputProbeSubje
   return toPlatformShortLocationName(arrival);
 }
 
-
 export function explicitDomesticStay(product: Json, subject: InputProbeSubject, province: string): boolean {
   if (!subject.day || !isChinaMainlandProvinceName(province)) return false;
   const city = toPlatformShortLocationName(subject.value);
   const anchor = toPlatformShortLocationName(record(product.basicInfo).meetingCity);
-  return Boolean(city && city !== anchor && crossCountryCityEvidence(product, subject) === city);
+  return Boolean(city && city !== anchor && routeStayCity(product, subject.day) === city);
 }

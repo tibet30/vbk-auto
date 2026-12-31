@@ -1,3 +1,5 @@
+// 按国家、省份及运营选定的城市身份唯一匹配平台候选。
+import type { InputProbeCity } from "../../../planning/input-probe/types.js";
 import { toPlatformShortLocationName } from "../../../../shared/location-short-name.js";
 import {
   countryNamesFromProvince,
@@ -7,7 +9,14 @@ import {
 } from "../../../../shared/destination-region.js";
 
 type City = Record<string, any>;
-export interface AdministrativeCityContext { province?: string; countryName?: string }
+export interface AdministrativeCityContext { province?: string; countryName?: string; selection?: InputProbeCity; provinceHint?: string }
+
+export function bannerKeyword(cities: unknown, name: string, context: AdministrativeCityContext) {
+  if (toPlatformShortLocationName(context.province || context.provinceHint) !== "内蒙古"
+    || !/^[\p{Script=Han}]{2,8}$/u.test(name) || name.endsWith("旗")
+    || Array.isArray(cities) && cities.some(city => toPlatformShortLocationName(city?.cityName) === name)) return;
+  return name + "旗";
+}
 
 /**
  * Same-name cities must be narrowed by the product's existing geography.
@@ -28,6 +37,14 @@ export function selectAdministrativeCity(cities: unknown, cityName: string, cont
     (!scope.length || scope.some(country => countryNamesMatch(city.countryName, country)))
     && (!useProvince || toPlatformShortLocationName(String(city.provinceName ?? "")) === province));
   let regional = inScope(countries);
+  if (context.selection) {
+    const choice = context.selection;
+    const selected = regional.filter(city => Number(city.cityId) === choice.cityId
+      && city.cityName === choice.cityName && choice.cityName === cityName
+      && city.countryName === choice.countryName && city.provinceName === choice.provinceName);
+    if (selected.length !== 1) throw new Error(`城市「${cityName}」无法唯一匹配已选州和城市 ID，请回到规划重新选择`);
+    return selected[0]!;
+  }
   // 多国产品：城市名跨整组国家有歧义，但在主国家（省份首个国家）内唯一时按主国家解析，
   // 否则「维克」这类在挪威有多个同名的城市，会把本来在冰岛唯一的住宿城市误判成歧义。
   if (regional.length > 1 && countries.length > 1) {

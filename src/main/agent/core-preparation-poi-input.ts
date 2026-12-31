@@ -1,6 +1,6 @@
 // 按核查任务关联当前行程中仍缺少绑定的景点。
 import { isPoiIdentityMismatch } from "../../shared/poi-research-outcome.js";
-import { requiresManualPoiSelection } from "../../shared/research-task-satisfaction.js";
+import { isPoiDecisionGate, requiresManualPoiSelection } from "../../shared/research-task-satisfaction.js";
 import { createHash } from "node:crypto";
 import type { AgentQuestion, ProductDetail } from "../../shared/contracts.js";
 import { poiResearchTaskNames } from "../../shared/poi-research-tasks.js";
@@ -14,10 +14,10 @@ export function unmatchedCanonicalPoiSlots(product: ProductDetail): ManualPoiSlo
 
 export function unverifiedIdentitySlots(product: ProductDetail): ManualPoiSlot[] {
   return pendingSlots(product, task => task.state !== "resolved" && task.state !== "confirmed"
-    && (requiresManualPoiSelection(task) || isPoiIdentityMismatch(task.detail)));
+    && (requiresManualPoiSelection(task) || isPoiIdentityMismatch(task.detail)), true);
 }
 
-function pendingSlots(product: ProductDetail, matches: (task: ProductDetail["researchTasks"][number]) => boolean): ManualPoiSlot[] {
+function pendingSlots(product: ProductDetail, matches: (task: ProductDetail["researchTasks"][number]) => boolean, includeRetained = false): ManualPoiSlot[] {
   const names = new Set(product.researchTasks
     .filter(matches)
     .flatMap((task) => poiResearchTaskNames(task.label, task.type)));
@@ -28,7 +28,7 @@ function pendingSlots(product: ProductDetail, matches: (task: ProductDetail["res
     for (let spotIndex = 0; spotIndex < spots.length; spotIndex += 1) {
       const spot = record(spots[spotIndex]); const name = text(spot?.name);
       const dayNumber = Number(day?.day) || dayIndex + 1;
-      if (!spot || !name || !requiresItineraryPoi(spot) || hasCompletePoi(spot) || !names.has(name)) continue;
+      if (!spot || !name || !requiresItineraryPoi(spot) || (!includeRetained && hasCompletePoi(spot)) || !names.has(name)) continue;
       slots.push({ day: dayNumber, name });
     }
   }
@@ -53,7 +53,9 @@ export function requiredItineraryPoiSatisfaction(detail: ProductDetail | Record<
       }
     }
   }
-  return { hasRequiredPoi, satisfied: true };
+  const tasks = "researchTasks" in detail && Array.isArray(detail.researchTasks) ? detail.researchTasks : [];
+  const pending = tasks.some(task => task.state !== "resolved" && task.state !== "confirmed" && isPoiDecisionGate(task));
+  return { hasRequiredPoi, satisfied: !pending };
 }
 
 export function manualPoiInput(slots: readonly ManualPoiSlot[]): { key: string; slots: readonly ManualPoiSlot[]; question: AgentQuestion } | undefined {

@@ -1,6 +1,7 @@
 // 输入探测的数据结构：探测对象、报告、问题项与可一键采纳的修改建议。
 
 export interface InputProbeCity {
+  requiresParentConfirmation?: boolean;
   cityId: number;
   cityName: string;
   provinceName: string;
@@ -8,6 +9,7 @@ export interface InputProbeCity {
 }
 
 export type InputProbePatch =
+  | { kind: "selectCity"; city: InputProbeCity }
   | { kind: "anchorCity"; city: string }
   | { kind: "stayCity"; day: number; city: string }
   | { kind: "province"; province: string }

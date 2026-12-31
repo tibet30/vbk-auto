@@ -7,6 +7,7 @@
  *   - 门户后缀（沟口、景区、古镇……）先还原为主体地名再查。
  */
 
+import { isChinaMainlandProvinceName } from "../../../../shared/destination-region.js";
 import { vbkSessionRequest } from "../../../infrastructure/vbk-session-request.js";
 import { assertVbkAckSuccess } from "../../../infrastructure/vbk-response-error.js";
 import { buildSuggestDistrictRequest, SUGGEST_DISTRICT_ENDPOINT } from "../../../infrastructure/suggest-district.js";
@@ -73,7 +74,13 @@ export function parentCityFromDistricts(payload: Json, stem: string, province?: 
 }
 
 export async function resolveAdministrativeParentCity(page: any, name: string, province?: string): Promise<AdministrativeParentCity | undefined> {
-  for (const stem of localityStems(name)) {
+  const stems = localityStems(name);
+  const suffix = toPlatformShortLocationName(province) === "内蒙古" ? "旗" : "区";
+  const fullName = isChinaMainlandProvinceName(province) && stems.length === 1 && /^[\p{Script=Han}]{2,8}$/u.test(name)
+    && !/[县区旗镇乡村]$/u.test(name) ? name + suffix : undefined;
+  let foundNamed = false;
+  for (const stem of [...stems, ...(fullName ? [fullName] : [])]) {
+    if (stem === fullName && foundNamed) break;
     const response = await vbkSessionRequest(page, {
       endpoint: SUGGEST_DISTRICT_ENDPOINT,
       body: buildSuggestDistrictRequest(stem),
@@ -82,7 +89,10 @@ export async function resolveAdministrativeParentCity(page: any, name: string, p
       errorLabel: "VBK 住宿地行政父级查询",
       includeCidQuery: false,
     });
-    const parent = parentCityFromDistricts(assertVbkAckSuccess(response.payload, "VBK 住宿地行政父级查询") as Json, stem, province);
+    const payload = assertVbkAckSuccess(response.payload, "VBK 住宿地行政父级查询") as Json;
+    const nodes: Json[] = Array.isArray(payload.districts) ? payload.districts : [];
+    foundNamed ||= nodes.some(node => plainName(node.districtName) === plainName(name));
+    const parent = parentCityFromDistricts(payload, stem, province);
     if (parent && toPlatformShortLocationName(parent.cityName) !== toPlatformShortLocationName(name)) return parent;
   }
   return undefined;

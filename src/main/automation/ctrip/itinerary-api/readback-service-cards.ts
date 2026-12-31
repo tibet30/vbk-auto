@@ -16,8 +16,11 @@ export function checkServiceCards(dayLabel: string, expected: ReadbackDayExpecta
     const traffic = infos.filter(info => Number(info.activeType?.key) === 8);
     if (traffic.length !== 1) throw new Error(`${dayLabel} 交通卡片数量不一致：期望1，实际${traffic.length}`);
     const card = traffic[0]!;
-    if (String(card.takeoffTime?.key) !== "D" || String(card.description ?? "").trim() !== expected.transport.description) {
-      throw new Error(`${dayLabel} 交通卡片全天时间或补充说明不一致`);
+    if (String(card.takeoffTime?.key) !== "D") {
+      throw new Error(`${dayLabel} 交通卡片全天时间不一致，期望全天（D），请回到规划核对`);
+    }
+    if (String(card.description ?? "").trim() !== expected.transport.description.trim()) {
+      throw new Error(`${dayLabel} 交通卡片补充说明不一致，请回到规划核对`);
     }
     const estimate = expected.transport.estimate;
     if (estimate && (Number(card.distance) !== estimate.distanceKm || Number(card.driveTime) !== estimate.durationMinutes)) {

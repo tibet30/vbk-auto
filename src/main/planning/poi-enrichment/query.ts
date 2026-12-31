@@ -1,4 +1,5 @@
 // 查询并应用已核验景点绑定和营业状态，补齐路线坐标。
+import { isReplayDataMissing } from "../../infrastructure/replay-data-error.js";
 import { lakeViewpointName, viewpointNote } from "../../../shared/lake-viewpoint.js";
 import type { OrchestratorRuntime } from "../types.js";
 import { logInfo, logWarn } from "../../../shared/log-timestamp.js";
@@ -45,6 +46,7 @@ export async function queryPoi(args: {
       reason: undefined,
     };
   } catch (error) {
+    if (isReplayDataMissing(error)) throw error;
     logWarn("[planning.poi]", {
       event: "query-failed",
       localProductId: args.localProductId,
@@ -105,6 +107,7 @@ export async function queryPoiAvailability(runtime: OrchestratorRuntime, localPr
   try {
     return (await rejectPoiQueryAfter(runtime.getPoiAvailability(poiId), timeoutMs)).status;
   } catch (error) {
+    if (isReplayDataMissing(error)) throw error;
     logWarn("[planning.poi]", {
       event: "availability-query-failed",
       localProductId,
@@ -131,6 +134,7 @@ export async function queryItineraryPoiAvailabilities(
     const result = await rejectPoiQueryAfter(runtime.getPoiAvailabilities(poiIds), timeoutMs);
     return new Map([...result.entries()].map(([poiId, value]) => [poiId, value.status]));
   } catch (error) {
+    if (isReplayDataMissing(error)) throw error;
     logWarn("[planning.poi]", {
       event: "availability-batch-query-failed",
       localProductId,
@@ -158,6 +162,7 @@ export async function backfillItineraryPoiCoordinates(runtime: OrchestratorRunti
         const name = String(spot.name ?? "").trim() || String(spot.poiName).trim();
         cache.set(poiId, await rejectPoiQueryAfter(runtime.getPoiCoordinates(name, poiId), timeoutMs));
       } catch (error) {
+        if (isReplayDataMissing(error)) throw error;
         logWarn("[planning.poi]", { event: "coordinate-backfill-failed", localProductId, poiId,
           error: error instanceof Error ? error.message : String(error) });
         cache.set(poiId, undefined);

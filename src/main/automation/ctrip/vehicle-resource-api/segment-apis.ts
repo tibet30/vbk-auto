@@ -12,7 +12,7 @@ import { vbkSessionRequest } from "../../../infrastructure/vbk-session-request.j
 import { assertVbkAckSuccess } from "../../../infrastructure/vbk-response-error.js";
 import type { ResourceCity, Segment } from "./types.js";
 import { VBK_RESOURCE_HEAD } from "./types.js";
-import { selectAdministrativeCity, type AdministrativeCityContext } from "../basic-info/administrative-city.js";
+import { bannerKeyword, selectAdministrativeCity, type AdministrativeCityContext } from "../basic-info/administrative-city.js";
 import { toPlatformShortLocationName } from "../../../../shared/location-short-name.js";
 import { toVbkCityName } from "../../../../shared/region-overrides.js";
 import { resolveAdministrativeParentCity } from "./administrative-parent-city.js";
@@ -73,11 +73,14 @@ export async function resolveResourceSegmentCityApi(page: any, cityName: string,
     && !cities.some(city => toPlatformShortLocationName(city.cityName) === expected)) {
     cities = await query(`${expected}县`);
   }
+  const full = bannerKeyword(cities, expected, context);
+  if (full) cities = await query(full);
   let target = expected;
   let regional = context;
+  if (context.selection && !cities.length) throw new Error(`城市「${expected}」无法唯一匹配已选州和城市 ID，请回到规划重新选择`);
   if (!cities.length) {
     // 乡镇、景区门户不在平台城市表里：按行政父链取唯一的所属县市再查（川主寺 → 松潘）。
-    const parent = await resolveAdministrativeParentCity(page, expected, context.province);
+    const parent = await resolveAdministrativeParentCity(page, expected, context.province ?? context.provinceHint);
     if (!parent) throw new Error(`VBK 城市列表没有「${expected}」，行政区父级也无法唯一确认所属县市；请在行程规划中把当晚住宿城市改为所属县市`);
     target = parent.cityName;
     regional = { ...context, province: context.province ?? parent.provinceName };
@@ -100,7 +103,7 @@ function selectCityOrExplain(cities: ResourceCity[], target: string, regional: A
   } catch (error) {
     const nationwide = cities.filter((city) => toPlatformShortLocationName(city.cityName) === target);
     const only = nationwide.length === 1 ? nationwide[0] : undefined;
-    if (!regional.province || !only?.provinceName) throw error;
+    if (regional.selection || !regional.province || !only?.provinceName) throw error;
     throw new Error(`${(error as Error).message}该城市平台唯一（${only.countryName || "中国"}/${only.provinceName}），`
       + `但不在当前要求的「${regional.province}」；若当晚确实跨省住在「${target}」，请在原路线当天写明「宿${target}」。`);
   }

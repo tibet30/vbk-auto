@@ -1,4 +1,5 @@
 // 执行产品模块生成、确定性补全与保存后的独立核验。
+import { restoreGeneratedAlternatives } from "../generated-alternatives.js";
 import { isReplayDataMissing } from "../../infrastructure/replay-data-error.js";
 import type { PlanningStageError, PlanningStageOutput } from "../../../shared/contracts-planning.js";
 import { constraintUserIdea } from "../../../shared/product-idea-optimization.js";
@@ -115,7 +116,7 @@ export class ProductGenerationService {
     const productJson = product.product as JsonObject;
     const modules = await Promise.all(output.modules.map(async (module) => {
       if (module.module !== "itinerary" || !Array.isArray(module.value)) return module;
-      const itinerary = module.value as JsonObject[];
+      const itinerary = restoreGeneratedAlternatives(product, module.value as JsonObject[]);
       const budget = (day: JsonObject) => itineraryDayTitleBudget(productJson, Number(day.day));
       const needsTitle = (day: JsonObject) => projected
         || Boolean(itineraryDayTitleProblem(String(day.title ?? ""), budget(day), dayTitleFacts(productJson, day)));

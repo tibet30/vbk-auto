@@ -1,4 +1,5 @@
-import type { AgentQuestion } from "../../shared/contracts.js";
+// 仅用当前持久化数据及有效核验结果消解已经回答的问题。
+import type { AgentQuestion, ProductDetail } from "../../shared/contracts.js";
 import { hasSatisfiedVehicleResource } from "../../shared/research-task-satisfaction.js";
 import { hasPersistedCommercialInventory, hasPersistedCommercialPricing } from "../planning/commercial-stage.js";
 import { persistedCoverSource } from "./cover-input-reconciliation.js";
@@ -25,6 +26,7 @@ function positiveInteger(value: unknown): boolean {
  */
 export function resolvedProductQuestions(product: Json, questions: readonly AgentQuestion[], options: {
   manualCoverAssetReady?: boolean;
+  researchTasks?: ProductDetail["researchTasks"];
 } = {}): Array<{
   id: string; message: string; answer?: string; pause?: boolean;
 }> {
@@ -83,7 +85,7 @@ export function resolvedProductQuestions(product: Json, questions: readonly Agen
     } else if (/管家联系人|管家卡片|butlerContact/i.test(target)) {
       if (positiveInteger(butler.contactCardId) && positiveInteger(butler.providerId) && text(butler.displayName)) message = "管家联系人已保存";
     } else if (/景点.*POI|POI.*景点|poiResolution|待手动配置\s*POI|manual-poi/i.test(target)) {
-      const satisfaction = requiredItineraryPoiSatisfaction(product);
+      const satisfaction = requiredItineraryPoiSatisfaction({product, researchTasks: options.researchTasks});
       if (satisfaction.hasRequiredPoi && satisfaction.satisfied) message = "行程景点的 POI 已核验并保存";
     }
     return message ? [{ id: question.id, message, ...(source === "manualUpload" && /封面|cover|image\s*id|image\s*url/i.test(target) ? { pause: true } : {}) }] : [];

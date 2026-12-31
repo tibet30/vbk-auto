@@ -1,3 +1,5 @@
+// 记录行程审核的授权、派发边界与最终平台回执。
+import { copyWriteMayHaveOccurred } from "../itinerary-copy-safety.js";
 import { randomUUID } from "node:crypto";
 import type { AgentSnapshot } from "../../../../shared/contracts-agent.js";
 import type {
@@ -191,7 +193,7 @@ export async function runWorkflowItineraryReviewUnlock(args: WorkflowItineraryRe
     const digestMismatch = itineraryReviewDigestMismatchFromError(error);
     // 平台只在只读校验阶段驳回（如行程文案非法关键词）时，本次提交没有派发任何远端写入：
     // 保留可重试的审核边界，让同一批准流程修正文案后重新提交，而不是留下“写入结果不明”。
-    if (!remoteWriteDispatched && !digestMismatch) {
+    if (!remoteWriteDispatched && !digestMismatch && !copyWriteMayHaveOccurred(error)) {
       const rejected = {
         ...state,
         status: "requires_review" as const,
@@ -200,7 +202,7 @@ export async function runWorkflowItineraryReviewUnlock(args: WorkflowItineraryRe
         updatedAt: now(),
       };
       args.stateStore.save(rejected);
-      throw Object.assign(new Error(message), { itineraryReviewValidationOnly: true });
+      throw Object.assign(new Error(message), { itineraryReviewValidationOnly: true, writeDispatched: false });
     }
     state = { ...state, status: "uncertain",
       ...(digestMismatch ? { digestMismatch } : {}),

@@ -22,6 +22,7 @@ interface PoiEnrichmentArgs {
   persistedTaskKeys: Set<string>;
   queryTimeoutMs?: number;
   reviewCompletePois?: boolean;
+  requireQueryReceipt?: boolean;
 }
 
 export const POI_ENRICHMENT_QUERY_TIMEOUT_MS = 16_000;
@@ -37,6 +38,7 @@ export async function enrichItineraryPois(args: PoiEnrichmentArgs): Promise<Rese
   const queryTimeoutMs = timeoutOrDefault(args.queryTimeoutMs, POI_ENRICHMENT_QUERY_TIMEOUT_MS);
   const product = await runtime.loadCurrentProduct(localProductId);
   const shouldReviewCompletePois = args.reviewCompletePois === true && hasProductPoiContext(product);
+  const failedQueries = new Set<string>();
   const addedTasks: ResearchTaskProposal[] = [];
   const verifiedMappings: VerifiedPoiMapping[] = [];
 
@@ -95,6 +97,7 @@ export async function enrichItineraryPois(args: PoiEnrichmentArgs): Promise<Rese
           continue;
         }
         const { match, queryFailed, suspended, selectionReason } = attempt;
+        if (queryFailed) failedQueries.add(`第${day.day}天「${originalKeyword}」`);
         if (match && spot && typeof spot === "object" && !Array.isArray(spot)) {
           applyPoiMatch(spot, match);
           poiUpdated = true;
@@ -144,6 +147,7 @@ export async function enrichItineraryPois(args: PoiEnrichmentArgs): Promise<Rese
         logInfo("[planning.poi]", { event: "query-success-after-references", localProductId, keyword, poiName: match.poiName, poiId: match.poiId });
         continue;
       }
+      if (queryFailed) failedQueries.add(`第${day.day}天「${keyword}」`);
       if (queryFailed && !reviewingComplete) continue;
       logInfo("[planning.poi]", { event: "query-no-match", localProductId, keyword, reason: selectionReason ?? null });
       const failure = poiResearchFailure({ reason: selectionReason, reviewingComplete, queryFailed, invalidLocation: false,
@@ -166,6 +170,10 @@ export async function enrichItineraryPois(args: PoiEnrichmentArgs): Promise<Rese
     }
   }
 
+  if (args.requireQueryReceipt && failedQueries.size) {
+    throw Object.assign(new Error(`${[...failedQueries].join("、")} POI 查询失败或超时，已保留其余核验结果，请检查平台连接。`),
+      { poiQueryIncomplete: true });
+  }
   return addedTasks;
 }
 
@@ -207,6 +215,7 @@ async function selectSpotPoi(args: {
         && Number.isInteger(boundPoiId) && boundPoiId > 0) {
         const officialContext = { ...poiContext, spotName: officialName };
         const officialQuery = await queryPoi({ runtime, localProductId, keyword: officialName, queryTimeoutMs, context: officialContext, itinerary: updated });
+        if (officialQuery.failed) queryFailed = true;
         if (officialQuery.match?.poiId === boundPoiId) {
           match = officialQuery.match;
           selectionReason = officialQuery.reason;

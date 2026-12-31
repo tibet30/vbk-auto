@@ -64,6 +64,7 @@ export function applyInputProbeAnswers(context: MainIpcContext, localProductId: 
     if (!suggestion) continue;
     current = context.productMutations.commands.mergeChanges(localProductId, current, applyInputProbePatch(current.product, suggestion.patch), "user", {
       status: current.status, expectedVersion: current.productJsonVersion, allowMeetingCityCorrection: true,
+      ...(suggestion.patch.kind === "selectCity" ? { operatorCitySelection: true } : {}),
     });
     changed = true;
   }

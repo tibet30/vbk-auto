@@ -50,6 +50,10 @@ export const productSchema = z
       meetingCity: z.string().min(1),
       destinationCity: z.string().min(1),
       province: z.string().min(1),
+      selectedCities: z.array(z.object({
+        cityId: z.number().int().positive(), cityName: z.string().min(1),
+        provinceName: z.string().min(1), countryName: z.string().min(1),
+      }).strict()).optional(),
       operationNotes: z.string().min(1),
       userIdea: z.string().max(1000).default(""),
       ideaOptimization: z.object({

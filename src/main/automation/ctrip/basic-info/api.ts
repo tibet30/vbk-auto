@@ -1,10 +1,11 @@
 // 组装 VBK 基本信息保存请求，复用同一份期望值核验写后结果和只读恢复。
 import type { ContactCardSelection } from "../../../../shared/contracts.js";
+import { selectedCity } from "../../../planning/input-probe/city-selection.js";
 import { vbkSessionRequest, type VbkSessionRequestBrowser } from "../../../infrastructure/vbk-session-request.js";
 import { assertVbkAckSuccess } from "../../../infrastructure/vbk-response-error.js";
 import { listProviderContactCards } from "../../../infrastructure/butler-contacts.js";
 import { resolveAdvanceBooking } from "../../schema/schema-functions.js";
-import { selectAdministrativeCity, type AdministrativeCityContext } from "./administrative-city.js";
+import { bannerKeyword, selectAdministrativeCity, type AdministrativeCityContext } from "./administrative-city.js";
 export { selectAdministrativeCity } from "./administrative-city.js";
 import { getProductBaseInfoSaveModel } from "./save-model.js";
 import { getProductBaseInfoApi } from "./read-base.js";
@@ -99,7 +100,9 @@ async function post(page: VbkSessionRequestBrowser, path: string, body: Json, la
 
 async function resolveCity(page: VbkSessionRequestBrowser, cityName: string, context: AdministrativeCityContext): Promise<Json> {
   const payload = await post(page, "suggestDepartureCity", { keyword: cityName }, "VBK 城市查询");
-  const city = selectAdministrativeCity(payload.cities, cityName, context);
+  const full = bannerKeyword(payload.cities, cityName, context);
+  const result = full ? await post(page, "suggestDepartureCity", { keyword: full }, "VBK 城市查询") : payload;
+  const city = selectAdministrativeCity(result.cities, cityName, context);
   if (!Number.isInteger(Number(city.cityId)) || Number(city.cityId) <= 0) throw new Error(`城市「${cityName}」缺少合法 cityId`);
   return city;
 }
@@ -179,7 +182,7 @@ export async function prepareBasicInfoApi(
   const info = record(product.basicInfo);
   const meetingCity = resolveBasicInfoCityAnchor(product);
   const [city, phone, contact] = await Promise.all([
-    resolveCity(page, meetingCity, { province: info.province }),
+    resolveCity(page, meetingCity, { province: info.province, selection: selectedCity(product, meetingCity) }),
     resolvePhone(page, sourceBase, servicePhone),
     resolveContact(page, butler),
   ]);

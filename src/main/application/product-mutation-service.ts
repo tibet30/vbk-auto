@@ -39,6 +39,7 @@ export interface ProductMutationOptions {
   notify?: boolean;
   expectedVersion?: number;
   allowMeetingCityCorrection?: boolean;
+  operatorCitySelection?: boolean;
   preserveVerifiedItineraryPois?: boolean;
   allowItineraryRemovalRestore?: boolean;
   stripUnreceiptedPoi?: boolean;
@@ -85,6 +86,12 @@ export class ProductMutationService {
         ? currentBasic.meetingCity
         : currentBasic.destinationCity,
     );
+    if (product.basicInfo && typeof product.basicInfo === "object" && !(options.source === "user" && options.operatorCitySelection)) {
+      const basic = { ...product.basicInfo } as Record<string, unknown>;
+      if (currentBasic.selectedCities) basic.selectedCities = currentBasic.selectedCities;
+      else delete basic.selectedCities;
+      product = { ...product, basicInfo: basic };
+    }
     const lockedMeetingCity = options.allowMeetingCityCorrection || isCountryNameAsCity(currentAnchorCity)
       ? "" : currentAnchorCity;
     const withIds = inheritItinerarySpotIds(current.product, product);

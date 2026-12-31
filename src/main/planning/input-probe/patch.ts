@@ -6,6 +6,15 @@ type Json = Record<string, any>;
 
 export function applyInputProbePatch(product: Json, patch: InputProbePatch): Json {
   const next = structuredClone(product);
+  if (patch.kind === "selectCity") {
+    const basic = next.basicInfo;
+    const city = patch.city;
+    if (!basic.province) basic.province = city.countryName;
+    if (!provinceIncludesCountry(city.countryName, basic.province)) throw new Error("所选城市与当前产品国家不符，请重新核验");
+    basic.selectedCities = [...(basic.selectedCities ?? []).filter((item: Json) => item.cityName !== city.cityName), city];
+    if (city.cityName === basic.meetingCity && next.operations?.trafficLine) delete next.operations.trafficLine.availability;
+    return next;
+  }
   if (patch.kind === "anchorCity") {
     next.basicInfo = { ...next.basicInfo, meetingCity: patch.city, destinationCity: patch.city };
     next.operations = { ...next.operations, pickupCity: patch.city };

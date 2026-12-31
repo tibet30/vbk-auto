@@ -1,3 +1,4 @@
+// 用隔离审核协议验证授权、派发、回读及不确定写入边界。
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -338,4 +339,12 @@ test("current authorization runs production review steps and persists the verifi
   assert.deepEqual(f.state?.requestSteps?.map(step => step.step), ["check8", "calculateScore", "check3", "saveDaily", "calculateNeedAppliedVisa", "saveProduct3"]);
   assert.deepEqual(session.requests.filter(method => /checkTourDaily|calculateTourInfoScore|saveTourDailyDetail|calculateNeedAppliedVisa|saveProductTourInfo/.test(method)),
     ["checkTourDaily", "calculateTourInfoScore", "checkTourDaily", "saveTourDailyDetail.json", "calculateNeedAppliedVisa", "saveProductTourInfo"]);
+});
+
+test("协议明确写入不确定时，即使没有回调也不降级为只读驳回", async () => {
+  const f = setup(true);
+  f.args.protocol.submit = async () => { throw Object.assign(new Error("回执缺失"), { uncertainWrite: true }); };
+  await assert.rejects(runWorkflowItineraryReviewUnlock(f.args), { uncertainWrite: true });
+  assert.equal(f.state?.status, "uncertain");
+  assert.ok(f.state?.attemptId);
 });

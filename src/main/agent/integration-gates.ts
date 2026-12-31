@@ -141,7 +141,7 @@ export function agentCompletionGate(product: ProductDetail, snapshot: AgentSnaps
     ? trafficStatus.blockingVariants
       .find(variant => !product.automation?.trafficLine?.children.some(child => child.variant === variant))
     : undefined;
-  if (missingTraffic) return { verified:false, message:`${missingTraffic === 'flightRoundTrip' ? '飞机' : '火车'}套餐尚未创建并完成最终回读；母产品仍需通过预检，不能结束任务。请继续录入。` };
+  if (missingTraffic) return { verified:false, message:`${missingTraffic === 'flightRoundTrip' ? '飞机' : '火车'}套餐尚未创建或缺少最终回读凭证。请先只读核对母子产品关系和平台回执，不能直接重复创建；母产品仍需通过预检。` };
   if (incompleteTrafficChild) {
     const routeReview = isTrafficLineRouteReviewRequired(incompleteTrafficChild.failureReason ?? "");
     const parentSaved = product.status === "draft_saved"
